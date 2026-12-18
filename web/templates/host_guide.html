@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>AMEIXA: Run the mining widget on your site</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16x16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
+    <link rel="manifest" href="/static/site.webmanifest">
+    <meta name="theme-color" content="#0f1115">
+    <style>
+        :root {
+            --bg: #0f1115;
+            --card: #171a21;
+            --border: #2a2e38;
+            --text: #e8e8e8;
+            --muted: #9aa0ab;
+            --accent: #7c5cff;
+        }
+        * { box-sizing: border-box; }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 0 20px 80px;
+            line-height: 1.6;
+        }
+        .wrap { max-width: 780px; margin: 0 auto; }
+        h1 { font-size: 2rem; margin: 40px 0 8px; }
+        h2 { font-size: 1.25rem; margin: 36px 0 10px; }
+        p, li { color: var(--text); }
+        a { color: var(--accent); }
+        .back { display: inline-block; margin: 24px 0 8px; color: var(--muted); text-decoration: underline; }
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        pre {
+            background: #0c0d11;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 14px;
+            overflow-x: auto;
+            font-size: 0.9rem;
+        }
+        code { font-family: "SF Mono", Consolas, monospace; }
+        .muted { color: var(--muted); }
+        footer {
+            margin-top: 60px;
+            color: var(--muted);
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <a href="/" class="back">&larr; Back to Ameixa</a>
+        <h1>Run the mining widget on your site</h1>
+        <p class="muted">Show the AMEIXA widget on your page so your visitors can mine, with no private key ever
+        touching your server or your own JavaScript.</p>
+
+        <div class="card">
+            <h2>Show the widget on your site (available now)</h2>
+            <p>Add this to any HTML page:</p>
+            <pre><code>&lt;iframe
+  src="https://{{ host }}/widget"
+  width="360"
+  height="280"
+  style="border:1px solid #ddd; border-radius:8px;"&gt;
+&lt;/iframe&gt;</code></pre>
+            <p><strong>This only displays the widget.</strong> It does not pay a bonus to your site.</p>
+        </div>
+
+        <div class="card">
+            <h2>Why an &lt;iframe&gt;, not a script tag</h2>
+            <p>Inside the iframe, the visitor's wallet stays isolated. Your site's own
+            JavaScript (or any other script running on your page, like ads) never has access to
+            it, the same principle payment providers like Stripe or PayPal use for card number
+            fields.</p>
+            <p>If you instead embedded the widget's code directly into your page (no iframe),
+            your own JavaScript would gain access to the visitor's wallet, so only do that if you
+            fully trust every script running on your page.</p>
+        </div>
+
+        <div class="card">
+            <h2>Host bonus</h2>
+            <p>A small part of each reward goes to the host of the mining widget: 1.0% in phase 1,
+            falling to 0.1% in phase 7.</p>
+        </div>
+
+        <div class="card">
+            <h2>Security</h2>
+            <ul>
+                <li>The visitor's private key never leaves their own browser: not to you, not
+                to anyone else.</li>
+                <li>The bonus percentage is always enforced by the network, not your site, so
+                there's no way to configure a higher value than allowed.</li>
+                <li>Every transaction's signature is verified before it is accepted, so no
+                one can mine on someone else's behalf.</li>
+            </ul>
+        </div>
+
+    {% include "_rodape.html" %}
+
+    </div>
+</body>
+</html>

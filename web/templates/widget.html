@@ -1,0 +1,1180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ameixa</title>
+<link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16x16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
+<link rel="manifest" href="/static/site.webmanifest">
+<meta name="theme-color" content="#0f1115">
+{% if pq_integrity %}<script src="/static/pq/ameixa-pq.min.js" integrity="{{ pq_integrity }}" crossorigin="anonymous"></script>{% endif %}
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #171a21;
+    --border: #2a2e38;
+    --text: #e8e8e8;
+    --muted: #9aa0ab;
+    --accent: #7c5cff;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    margin: 0;
+    padding: 16px;
+    color: var(--text);
+    font-size: 14px;
+    background: var(--bg);
+    max-width: 420px;
+  }
+  .row {
+    margin: 10px 0;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .mono {
+    font-family: monospace;
+    font-size: 11px;
+    word-break: break-all;
+    background: #0c0d11;
+    color: var(--text);
+    padding: 6px;
+    border-radius: 4px;
+  }
+  button {
+    padding: 7px 16px;
+    font-size: 14px;
+    cursor: pointer;
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 6px;
+  }
+  button:hover { opacity: 0.9; }
+  input[type=number] {
+    width: 70px;
+    padding: 6px 8px;
+    background: #0c0d11;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+  }
+  input[type=text] {
+    width: 100%;
+    padding: 6px 8px;
+    box-sizing: border-box;
+    background: #0c0d11;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+  }
+  .muted { color: var(--muted); font-size: 12px; }
+  .escolhendo .row:not(#bemVindo):not(#backHomeRow) { display: none !important; }
+  .ok { color: #4ade80; }
+  .err { color: #f87171; }
+</style>
+</head>
+<body>
+
+<div class="row" id="backHomeRow" style="display:none">
+  <a href="/" class="muted" style="text-decoration:underline;">&larr; Back to Ameixa</a>
+</div>
+
+<div class="row" id="avisoOutroSite" style="display:none">
+  <span class="muted">Using this widget on another site? Create a new wallet here and do not import your main key. Your coins stay safe in your current wallet.</span>
+</div>
+
+<div class="row" id="bemVindo" style="display:none">
+  <b>Create your wallet and start mining.</b><br>
+  <span class="muted">How it works: 1) create your wallet (it is made in this browser, and only you hold its key); 2) choose a number and press <b>Mine</b>; 3) if your number is the one drawn, the coin is yours. Each press is one try.</span><br>
+  <span class="muted">This browser has no wallet yet. Do you already have one?</span><br><br>
+  <button id="btnJaTenho">I already have a wallet</button>
+  <button id="btnNovaCarteira">No, create a new wallet</button>
+  <div id="bemVindoImport" style="display:none; margin-top:10px">
+    <span class="muted">Paste your key (64 characters) to use your existing wallet here:</span>
+    <input type="text" id="bemVindoSeed" placeholder="paste your key here" autocomplete="off">
+    <button id="btnBemVindoUsar">Use this wallet</button>
+    <div id="bemVindoErro" class="err" style="margin-top:6px"></div>
+  </div>
+</div>
+
+<div class="row">
+  <span class="muted">Address:</span>
+  <div class="mono" id="address">loading...</div>
+</div>
+
+<div class="row" id="seedBox" style="display:none">
+  <span class="muted">Your key. Save it somewhere safe, no one else has access to it:</span>
+  <div class="mono" id="seed"></div>
+</div>
+
+<div class="row" id="backupNote">
+  <span class="muted">Your key lives only in this browser. Save a copy now (<b>Show my key</b>): if you clear this browser's data without it, your coins are lost.</span>
+</div>
+
+<div class="row" id="importRow">
+  <button id="btnShowImport" class="muted" style="background:none;border:none;text-decoration:underline;padding:0">
+    I already have a wallet
+  </button>
+  &nbsp;·&nbsp;
+  <button id="btnShowSeed" class="muted" style="background:none;border:none;text-decoration:underline;padding:0">
+    Show my key
+  </button>
+  &nbsp;·&nbsp;
+  <button id="btnForget" class="muted" style="background:none;border:none;text-decoration:underline;padding:0">
+    Log out
+  </button>
+</div>
+
+<div class="row" id="upgradeRow" style="display:none">
+  <button id="btnUpgrade">Upgrade wallet</button>
+  <div id="upgradeResult"></div>
+</div>
+
+<div class="row" id="forgetRow" style="display:none">
+  <span class="muted">This removes the key from this browser. Without a saved copy of your key you lose access to your coins.</span><br>
+  <button id="btnForgetYes">Yes, I saved my key. Remove it from this browser</button>
+  <button id="btnForgetNo" class="muted" style="background:none;border:none;text-decoration:underline;padding:0">cancel</button>
+</div>
+
+<div class="row" id="importBox" style="display:none">
+  <input type="text" id="importSeed" placeholder="paste your key here">
+  <button id="btnImport">Use this wallet</button>
+</div>
+
+<div class="row">
+  <span class="muted">Number (1 to <span id="rangeMax">?</span>):</span>
+  <input type="number" id="numero" min="1" value="1">
+  <button id="btnMinerar">Mine</button>
+</div>
+
+<div class="row mono" id="progress"></div>
+<div class="row" id="resultado"></div>
+
+<div class="row" style="border-top:1px solid #2a2e38; padding-top:10px; margin-top:14px">
+  <span class="muted">Balance: </span><span id="balance">...</span>
+  &nbsp;·&nbsp;
+  <button id="btnRefreshBalance" class="muted" style="background:none;border:none;text-decoration:underline;padding:0">refresh</button>
+</div>
+
+<div class="row">
+  <span class="muted">Send to:</span>
+  <input type="text" id="sendTo" placeholder="destination AMEIXA address">
+</div>
+<div class="row">
+  <span class="muted">Amount:</span>
+  <input type="number" id="sendAmount" min="0" step="0.000001" style="width:120px">
+  <button id="btnSend">Send</button>
+</div>
+<div class="row" id="sendResult"></div>
+
+{% if apoio_bitcoin %}
+<div style="margin:14px 8px;font-size:0.75rem;opacity:0.8;text-align:center;word-break:break-all;">
+  Help keep Ameixa running. Voluntary Bitcoin contribution:<br><code>{{ apoio_bitcoin }}</code>
+</div>
+{% endif %}
+
+<script>
+try {
+  if (window.self === window.top) {
+    document.getElementById('backHomeRow').style.display = '';
+  } else {
+    document.getElementById('avisoOutroSite').style.display = '';
+  }
+} catch (e) {
+  document.getElementById('avisoOutroSite').style.display = '';
+
+}
+
+const PQ = (typeof AmeixaPQ !== 'undefined') ? AmeixaPQ : null;
+if (!PQ) {
+  document.body.insertAdjacentHTML('afterbegin', '<p style="color:#ff6b6b">Signing library not installed on this server. Mining from this page is disabled.</p>');
+  throw new Error('signing library not available');
+}
+const params = new URLSearchParams(location.search);
+const HOST_BONUS_ADDR_BRUTO = params.get('host') || '{{ node_producer }}' || null;
+
+const HOST_BONUS_ADDR = (HOST_BONUS_ADDR_BRUTO && (/^AMEIXA[0-9a-f]{40}$/.test(HOST_BONUS_ADDR_BRUTO)
+    || (PQ && PQ.enderecoV2Valido(HOST_BONUS_ADDR_BRUTO))))
+  ? HOST_BONUS_ADDR_BRUTO
+  : null;
+
+async function sha256Hex(str) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function sha256Bytes(bytes) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+}
+function bytesToHex(bytes) {
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function hexToBytes(hex) {
+  const arr = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < arr.length; i++) arr[i] = parseInt(hex.substr(i * 2, 2), 16);
+  return arr;
+}
+
+const SHA_K = new Uint32Array([
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
+]);
+
+const SHA_W = new Uint32Array(64);
+
+function sha256Sync(bytes) {
+  const K = SHA_K;
+  const w = SHA_W;
+
+  function rotr(x, n) { return ((x >>> n) | (x << (32 - n))) >>> 0; }
+
+  let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a;
+  let h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+
+  const bitLen = bytes.length * 8;
+  let totalLen = bytes.length + 1;
+  while (totalLen % 64 !== 56) totalLen++;
+  totalLen += 8;
+
+  const padded = new Uint8Array(totalLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(totalLen - 4, bitLen >>> 0, false);
+  view.setUint32(totalLen - 8, Math.floor(bitLen / 2**32), false);
+
+  for (let chunkStart = 0; chunkStart < padded.length; chunkStart += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(chunkStart + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i-15], 7) ^ rotr(w[i-15], 18) ^ (w[i-15] >>> 3);
+      const s1 = rotr(w[i-2], 17) ^ rotr(w[i-2], 19) ^ (w[i-2] >>> 10);
+      w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+    }
+
+    let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e,6) ^ rotr(e,11) ^ rotr(e,25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = rotr(a,2) ^ rotr(a,13) ^ rotr(a,22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h=g; g=f; f=e; e=(d+temp1)>>>0;
+      d=c; c=b; b=a; a=(temp1+temp2)>>>0;
+    }
+
+    h0=(h0+a)>>>0; h1=(h1+b)>>>0; h2=(h2+c)>>>0; h3=(h3+d)>>>0;
+    h4=(h4+e)>>>0; h5=(h5+f)>>>0; h6=(h6+g)>>>0; h7=(h7+h)>>>0;
+  }
+
+  const out = new Uint8Array(32);
+  const outView = new DataView(out.buffer);
+  outView.setUint32(0, h0, false); outView.setUint32(4, h1, false);
+  outView.setUint32(8, h2, false); outView.setUint32(12, h3, false);
+  outView.setUint32(16, h4, false); outView.setUint32(20, h5, false);
+  outView.setUint32(24, h6, false); outView.setUint32(28, h7, false);
+  return out;
+}
+
+const POW_N_BLOCKS = 4096;
+const POW_MIX_ROUNDS = 2048;
+
+const POW_BLOCOS = new Uint8Array(POW_N_BLOCKS * 32);
+const POW_COMB = new Uint8Array(64);
+
+function memoryHardHashSync(data) {
+  const blocos = POW_BLOCOS;
+  let cur = sha256Sync(data);
+  blocos.set(cur, 0);
+  for (let i = 1; i < POW_N_BLOCKS; i++) {
+    cur = sha256Sync(cur);
+    blocos.set(cur, i * 32);
+  }
+  let acc = blocos.slice((POW_N_BLOCKS - 1) * 32, POW_N_BLOCKS * 32);
+  const comb = POW_COMB;
+  for (let r = 0; r < POW_MIX_ROUNDS; r++) {
+    const idx = ((acc[0]<<24 | acc[1]<<16 | acc[2]<<8 | acc[3]) >>> 0) % POW_N_BLOCKS;
+    comb.set(acc, 0);
+    comb.set(blocos.subarray(idx * 32, idx * 32 + 32), 32);
+    acc = sha256Sync(comb);
+  }
+  return acc;
+}
+
+let keyPair, address, seedHex;
+
+let carteiraV2 = null;
+const PREFIXO_V2 = 'v2-';
+
+function usarV2(seed) {
+  carteiraV2 = { seed, k: PQ.chaves(seed) };
+  address = carteiraV2.k.address;
+}
+
+function chaveV2Valida(texto) {
+  return PQ !== null && texto.startsWith(PREFIXO_V2) && /^[0-9a-f]{64}$/.test(texto.slice(PREFIXO_V2.length));
+}
+
+function chaveParaMostrar() {
+  return carteiraV2 ? PREFIXO_V2 + carteiraV2.seed : seedHex;
+}
+
+async function v22Ativa() {
+  if (PQ === null) return { ativa: false, info: null };
+  try {
+    const info = await fetchMiningInfo();
+    return { ativa: info.v22 === true && PQ !== null, info };
+  } catch (e) {
+    return { ativa: false, info: null };
+  }
+}
+
+async function assinarV2(conteudo, info) {
+  const dados = await fetchAddressInfo();
+  if (info && info.daily_off === true) {
+    return PQ.montarResgate(carteiraV2.k, conteudo, info.network, info.genesis_hash);
+  }
+  return PQ.montar(carteiraV2.k, conteudo, info.network, info.genesis_hash, dados.registered === true);
+}
+
+function pubKeyHex(kp) {
+
+  return kp.pubHex.slice(2);
+}
+
+async function deriveAddress(kp) {
+  const pubBytes = hexToBytes(pubKeyHex(kp));
+  const h = bytesToHex(await sha256Bytes(pubBytes));
+  return 'AMEIXA' + h.slice(0, 40);
+}
+
+function perguntarCarteira() {
+  return new Promise((resolve) => {
+    const card = document.getElementById('bemVindo');
+    document.body.classList.add('escolhendo');
+    card.style.display = 'block';
+    const fechar = (r) => { card.style.display = 'none'; document.body.classList.remove('escolhendo'); resolve(r); };
+    document.getElementById('btnJaTenho').addEventListener('click', () => {
+      document.getElementById('bemVindoImport').style.display = 'block';
+      document.getElementById('bemVindoSeed').focus();
+    });
+    document.getElementById('btnNovaCarteira').addEventListener('click', () => fechar({ importar: false }));
+    const usar = async () => {
+      const texto = document.getElementById('bemVindoSeed').value.trim();
+      if (chaveV2Valida(texto)) {
+        fechar({ importar: true, v2: true, seed: texto.slice(PREFIXO_V2.length) });
+        return;
+      }
+      const seed = texto.padStart(64, '0');
+      if (!/^[0-9a-fA-F]{64}$/.test(seed)) {
+        document.getElementById('bemVindoErro').textContent = 'Invalid key. It must be a 64-character hex value.';
+        return;
+      }
+      try { await deriveAddress(PQ.legado(seed)); } catch (e) {
+        document.getElementById('bemVindoErro').textContent = 'Invalid key.';
+        return;
+      }
+      fechar({ importar: true, seed });
+    };
+    document.getElementById('btnBemVindoUsar').addEventListener('click', usar);
+    document.getElementById('bemVindoSeed').addEventListener('keydown', (e) => { if (e.key === 'Enter') usar(); });
+  });
+}
+
+function armazenamentoFunciona() {
+  try {
+    localStorage.setItem('ameixa_teste', '1');
+    localStorage.removeItem('ameixa_teste');
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function avisarSemArmazenamento() {
+  const end = document.getElementById('address');
+  end.className = 'err';
+  end.textContent = 'This browser is blocking storage for this page, so a wallet cannot be kept here. ' +
+    'Allow cookies and site data for this page, then reload it.';
+  document.getElementById('backupNote').style.display = 'none';
+  for (const id of ['btnMinerar', 'btnSend', 'btnShowImport', 'btnShowSeed', 'btnForget', 'btnUpgrade']) {
+    document.getElementById(id).disabled = true;
+  }
+}
+
+async function loadOrCreateWallet() {
+  if (!armazenamentoFunciona()) {
+    avisarSemArmazenamento();
+    return false;
+  }
+  const saved = localStorage.getItem('ameixa_seed');
+  let restored = false;
+
+  if (saved) {
+    try {
+      keyPair = PQ.legado(saved);
+      address = await deriveAddress(keyPair);
+      seedHex = saved;
+      restored = true;
+    } catch (e) {
+
+      localStorage.removeItem('ameixa_seed');
+    }
+  }
+
+  const salvaV2 = PQ ? localStorage.getItem('ameixa_seed_v2') : null;
+  if (salvaV2 && /^[0-9a-f]{64}$/.test(salvaV2)) {
+    usarV2(salvaV2);
+    restored = true;
+  }
+
+  if (!restored) {
+
+    const escolha = await perguntarCarteira();
+    if (escolha.importar && escolha.v2) {
+      usarV2(escolha.seed);
+      localStorage.setItem('ameixa_seed_v2', escolha.seed);
+    } else if (escolha.importar) {
+      keyPair = PQ.legado(escolha.seed);
+      seedHex = escolha.seed;
+      localStorage.setItem('ameixa_seed', seedHex);
+      address = await deriveAddress(keyPair);
+    } else {
+      if ((await v22Ativa()).ativa) {
+        const nova = PQ.novaSeed();
+        localStorage.setItem('ameixa_seed_v2', nova);
+        usarV2(nova);
+      } else {
+        seedHex = PQ.novaChaveLegada();
+        keyPair = PQ.legado(seedHex);
+        localStorage.setItem('ameixa_seed', seedHex);
+        address = await deriveAddress(keyPair);
+      }
+      document.getElementById('seedBox').style.display = 'block';
+      document.getElementById('seed').textContent = chaveParaMostrar();
+      document.getElementById('btnShowSeed').textContent = 'Hide my key';
+    }
+  }
+
+  document.getElementById('address').textContent = address;
+  return true;
+}
+
+document.getElementById('btnShowImport').addEventListener('click', () => {
+  document.getElementById('importBox').style.display = 'block';
+});
+
+document.getElementById('btnImport').addEventListener('click', async () => {
+  const texto = document.getElementById('importSeed').value.trim();
+  if (chaveV2Valida(texto)) {
+    usarV2(texto.slice(PREFIXO_V2.length));
+    localStorage.setItem('ameixa_seed_v2', carteiraV2.seed);
+  } else {
+  const seed = texto.padStart(64, '0');
+  if (!/^[0-9a-fA-F]{64}$/.test(seed)) {
+    alert('Invalid key. It must be a 64-character hex value.');
+    return;
+  }
+  keyPair = PQ.legado(seed);
+  seedHex = seed;
+  carteiraV2 = null;
+  localStorage.setItem('ameixa_seed', seedHex);
+  try { localStorage.removeItem('ameixa_seed_v2'); } catch (e) {}
+  address = await deriveAddress(keyPair);
+  }
+  document.getElementById('address').textContent = address;
+  document.getElementById('seedBox').style.display = 'none';
+  document.getElementById('importBox').style.display = 'none';
+  document.getElementById('btnShowSeed').textContent = 'Show my key';
+  await refreshBalance();
+  await retomarPendente();
+});
+
+document.getElementById('btnForget').addEventListener('click', () => {
+  document.getElementById('forgetRow').style.display = 'block';
+});
+document.getElementById('btnForgetNo').addEventListener('click', () => {
+  document.getElementById('forgetRow').style.display = 'none';
+});
+document.getElementById('btnForgetYes').addEventListener('click', () => {
+  try { localStorage.removeItem('ameixa_seed'); localStorage.removeItem('ameixa_seed_v2'); } catch (e) {}
+  location.href = '/';
+});
+
+document.getElementById('btnShowSeed').addEventListener('click', () => {
+  const box = document.getElementById('seedBox');
+  const btn = document.getElementById('btnShowSeed');
+  const estaEscondida = box.style.display === 'none' || box.style.display === '';
+  if (estaEscondida) {
+    document.getElementById('seed').textContent = chaveParaMostrar();
+    box.style.display = 'block';
+    btn.textContent = 'Hide my key';
+  } else {
+    box.style.display = 'none';
+    btn.textContent = 'Show my key';
+  }
+});
+
+async function fetchAddressInfo() {
+  const r = await fetch('/api/v1/address/' + address);
+  return r.json();
+}
+
+async function refreshBalance() {
+  try {
+    const info = await fetchAddressInfo();
+    document.getElementById('balance').textContent = info.balance + ' AMEIXA';
+  } catch (e) {
+    document.getElementById('balance').textContent = 'error';
+  }
+}
+
+document.getElementById('btnRefreshBalance').addEventListener('click', refreshBalance);
+
+document.getElementById('btnSend').addEventListener('click', async () => {
+  const btn = document.getElementById('btnSend');
+  const out = document.getElementById('sendResult');
+  const to = document.getElementById('sendTo').value.trim();
+  const amountStr = document.getElementById('sendAmount').value.trim();
+
+  out.textContent = '';
+
+  if (!to.startsWith('AMEIXA')) {
+    out.innerHTML = '<span class="err">Enter a valid destination address.</span>';
+    return;
+  }
+  if (!/^[0-9]+([.,][0-9]+)?$/.test(amountStr)) {
+    out.innerHTML = '<span class="err">Enter a single valid amount, with no extra characters.</span>';
+    return;
+  }
+
+  const partes = amountStr.replace(',', '.').split('.');
+  const inteira = partes[0];
+  const fracao = partes[1] || '';
+  if (fracao.length > 6) {
+    out.innerHTML = '<span class="err">Use at most 6 decimal places.</span>';
+    return;
+  }
+  const amountMicroBig = BigInt(inteira) * 1000000n + BigInt((fracao + '000000').slice(0, 6));
+  if (amountMicroBig <= 0n) {
+    out.innerHTML = '<span class="err">Enter an amount greater than 0.</span>';
+    return;
+  }
+  if (amountMicroBig > BigInt(Number.MAX_SAFE_INTEGER)) {
+    out.innerHTML = '<span class="err">That amount is too large.</span>';
+    return;
+  }
+  const amountMicro = Number(amountMicroBig);
+
+  btn.disabled = true;
+  try {
+    const info = await fetchAddressInfo();
+    const nonce = info.nonce;
+
+    let tx;
+    if (carteiraV2) {
+      tx = await assinarV2({ type: 'transfer2', src: address, dst: to, amount: amountMicro, nonce: nonce },
+                           await fetchMiningInfo());
+    } else {
+    const msgStr = `${address}->${to}:${amountMicro}:${nonce}`;
+    const msgBytes = new TextEncoder().encode(msgStr);
+    const msgHash = await sha256Bytes(msgBytes);
+    const sigHex = bytesToHex(keyPair.assinar(msgHash));
+
+    tx = {
+      type: 'transfer',
+      src: address,
+      dst: to,
+      amount: amountMicro,
+      nonce: nonce,
+      pub: pubKeyHex(keyPair),
+      sig: sigHex,
+      msg: bytesToHex(msgBytes),
+    };
+    }
+
+    const sent = await submitTransaction(tx);
+    if (sent.body && sent.body.status) {
+      out.innerHTML = '<span class="ok">Sent.</span>';
+      document.getElementById('sendTo').value = '';
+      document.getElementById('sendAmount').value = '';
+      await refreshBalance();
+    } else {
+      if (sent.body && sent.body.motivo === 'valor_minimo_endereco_novo') {
+        out.innerHTML = `
+        <span class="err">The first transfer to a new address must be at least 0.01 AMEIXA.</span><br>
+        <span class="muted">This address has never received coins. Send at least 0.01 AMEIXA the first time; after that any amount works.</span>
+        <div class="mono" id="sendErrBody" style="display:none"></div>`;
+        return;
+      }
+      if (sent.body && sent.body.motivo === 'disco_quase_cheio') {
+        out.innerHTML = `
+        <span class="err">Transfers are paused for a moment.</span><br>
+        <span class="muted">The server is protecting its disk space. Your coins are safe; try again a little later. Mining wins keep being accepted.</span>
+        <div class="mono" id="sendErrBody" style="display:none"></div>`;
+        return;
+      }
+      const motivoEnvio = (sent.body && sent.body.motivo) || '';
+      const amigavel = (titulo, texto) => {
+        out.innerHTML = `
+        <span class="err">${titulo}</span><br>
+        <span class="muted">${texto}</span>
+        <div class="mono" id="sendErrBody" style="display:none"></div>`;
+      };
+      if (motivoEnvio === 'limite_por_endereco') {
+        amigavel('Please wait a moment before sending again.', 'Nothing was sent and your coins are safe. This address has just made several transfers; the network spaces them out. Try again in about a minute.');
+        return;
+      }
+      if (sent.httpStatus === 429 || sent.httpStatus >= 500 || MOTIVOS_PASSAGEIROS.indexOf(motivoEnvio) >= 0) {
+        amigavel('The network is busy right now.', 'Nothing was sent and your coins are safe. Many transfers are being processed at the moment, so please try again in a few seconds.');
+        return;
+      }
+      if (motivoEnvio === 'valor_menor_que_taxa') {
+        amigavel('The amount is too small to cover the network fee.', 'Nothing was sent. Every transfer pays a small network fee of at least 0.001 AMEIXA, taken from the amount, so the amount must be larger than that.');
+        return;
+      }
+      if (motivoEnvio === 'saldo_insuficiente') {
+        amigavel('Not enough balance for this transfer.', 'Nothing was sent. Check the amount and try again.');
+        return;
+      }
+      if (motivoEnvio === 'para_si_mesmo') {
+        amigavel('You can\u2019t send coins to your own address.', 'Nothing was sent. Enter a different destination address.');
+        return;
+      }
+      if (motivoEnvio === 'nonce_desatualizado' || motivoEnvio === 'nonce_invalido') {
+        amigavel('Please wait a few seconds and try again.', 'Nothing was sent. Another transfer from this wallet may still be processing.');
+        return;
+      }
+      out.innerHTML = `
+        <span class="err">The network did not accept this transfer.</span><br>
+        <span class="muted">Nothing was sent and your coins are safe. Please check the address and amount and try again.</span>
+        <details><summary class="muted">Technical details</summary>
+        <div class="mono" id="sendErrBody"></div></details>
+      `;
+
+      document.getElementById('sendErrBody').textContent = 'HTTP ' + sent.httpStatus + ' ' + JSON.stringify(sent.body);
+    }
+  } catch (e) {
+    out.innerHTML = '<span class="err">Could not complete the transfer.</span><br><span class="muted">Nothing was sent and your coins are safe. Check your connection and try again.</span>';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function fetchMiningInfo() {
+  const r = await fetch('/api/v1/mining_info');
+  return r.json();
+}
+
+async function mine(info, numero) {
+  const progress = document.getElementById('progress');
+  let cur = info;
+  let base = info.prev_hash;
+
+  let bitsBase = info.pow_bits;
+  let faseBase = info.phase;
+  const bitsDaBusca = (p = cur) => (p.window && p.phase === faseBase ? bitsBase : p.pow_bits);
+  let target = 1n << BigInt(256 - bitsDaBusca());
+  let ultimaChecagem = Date.now();
+
+  let nonce = Math.floor(Math.random() * 2**31);
+  let attempts = 0;
+
+  while (true) {
+    const data = base + address + JSON.stringify([numero]) + String(nonce);
+    const seedBytes = memoryHardHashSync(new TextEncoder().encode(data));
+    const seedTx = bytesToHex(seedBytes);
+    const seedInt = BigInt('0x' + seedTx);
+
+    if (seedInt < target) {
+      const trechoSorteio = cur.phase >= 2 ? seedTx.slice(-8) : seedTx.slice(0, 8);
+      const draw = (parseInt(trechoSorteio, 16) % cur.range) + 1;
+
+      if (draw !== numero) {
+        return { status: 'lose', number: draw, attempts };
+      }
+
+      let fresh = cur;
+      try {
+        const f = await fetchMiningInfo();
+
+        if (f && typeof f.prev_hash === 'string' && Number.isInteger(f.pow_bits)) fresh = f;
+      } catch (e) {  }
+      const baseValida = fresh.window ? fresh.recent.includes(base) : fresh.prev_hash === base;
+      const alvoAtual = 1n << BigInt(256 - bitsDaBusca(fresh));
+      const trechoAtual = fresh.phase >= 2 ? seedTx.slice(-8) : seedTx.slice(0, 8);
+      const sorteioAtual = (parseInt(trechoAtual, 16) % fresh.range) + 1;
+      if (!baseValida || seedInt >= alvoAtual || sorteioAtual !== numero) {
+        cur = fresh;
+        if (!baseValida) { base = cur.prev_hash; bitsBase = cur.pow_bits; faseBase = cur.phase; }
+        target = 1n << BigInt(256 - bitsDaBusca());
+        if (!(numero >= 1 && numero <= cur.range)) {
+          return { status: 'out_of_range', range: cur.range, attempts };
+        }
+        nonce++;
+        attempts++;
+        continue;
+      }
+      cur = fresh;
+
+      const reciclada = cur.recycled === true;
+      if (carteiraV2) {
+        const conteudo = { type: 'mint2', dst: address, amount: 1, numbers: [numero], seed: seedTx, nonce: String(nonce) };
+        if (HOST_BONUS_ADDR) conteudo.host = HOST_BONUS_ADDR;
+        if (reciclada) conteudo.recycled = true;
+        if (cur.window) conteudo.ref = base;
+        return { status: 'win', number: draw, attempts, tx: await assinarV2(conteudo, cur) };
+      }
+      const hostNoMsg = HOST_BONUS_ADDR ? HOST_BONUS_ADDR : '';
+      const msgStr = `mint:${address}:${seedTx}:${nonce}:${hostNoMsg}:${reciclada ? 1 : 0}` +
+        (cur.window ? `:ref:${base}` : '');
+      const msgBytes = new TextEncoder().encode(msgStr);
+      const msgHash = await sha256Bytes(msgBytes);
+      const sigHex = bytesToHex(keyPair.assinar(msgHash));
+      const pubHex = pubKeyHex(keyPair);
+
+      const tx = {
+        type: 'mint',
+        dst: address,
+        amount: 1,
+        numbers: [numero],
+        seed: seedTx,
+        nonce: String(nonce),
+        pub: pubHex,
+        sig: sigHex,
+        msg: bytesToHex(msgBytes),
+      };
+      if (HOST_BONUS_ADDR) tx.host = HOST_BONUS_ADDR;
+      if (reciclada) tx.recycled = true;
+      if (cur.window) tx.ref = base;
+
+      return { status: 'win', number: draw, attempts, tx };
+    }
+
+    nonce++;
+    attempts++;
+    if (attempts % 5 === 0) {
+      progress.textContent = `searching... ${attempts.toLocaleString()} attempts`;
+      await new Promise(r => setTimeout(r, 0));
+    }
+
+    if (Date.now() - ultimaChecagem > (cur.window ? INTERVALO_CONSULTA_MS : 1000)) {
+      ultimaChecagem = Date.now();
+      try {
+        const novo = await fetchMiningInfo();
+        if (novo && typeof novo.prev_hash === 'string' && Number.isInteger(novo.pow_bits) && novo.prev_hash !== cur.prev_hash) {
+          cur = novo;
+          if (!(cur.window && cur.recent.includes(base))) { base = cur.prev_hash; bitsBase = cur.pow_bits; faseBase = cur.phase; }
+          target = 1n << BigInt(256 - bitsDaBusca());
+          if (!(numero >= 1 && numero <= cur.range)) {
+            return { status: 'out_of_range', range: cur.range, attempts };
+          }
+        }
+      } catch (e) {  }
+    }
+  }
+}
+
+async function lerSaldo() {
+  try {
+    const info = await fetchAddressInfo();
+    return Number(info.balance);
+  } catch (e) { return null; }
+}
+
+async function acompanharEnvio(txid, saldoAntes) {
+  for (let i = 0; i < 40; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    try {
+      if (txid) {
+        const r = await fetch('/api/v1/mint_status/' + txid);
+        const j = await r.json();
+        if (j.estado === 'confirmado' || j.estado === 'recusado') return { estado: j.estado };
+      }
+    } catch (e) {  }
+    if (i % 3 === 2) {
+      const agora = await lerSaldo();
+      if (saldoAntes !== null && agora !== null && agora > saldoAntes) return { estado: 'confirmado' };
+    }
+  }
+  return { estado: 'pendente' };
+}
+
+async function submitTransaction(tx) {
+  const r = await fetch('/api/v1/mint', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tx }),
+  });
+  let body;
+  try {
+    body = await r.json();
+  } catch (e) {
+    body = { parse_error: e.message };
+  }
+  return { httpStatus: r.status, body };
+}
+
+const MOTIVOS_PASSAGEIROS = ['servidor_ocupado', 'mempool_cheio', 'limite_por_segundo', 'limite_sustentado', 'erro_de_gravacao', 'disco_quase_cheio'];
+
+function jsonCanonico(v) {
+  if (Array.isArray(v)) return '[' + v.map(jsonCanonico).join(', ') + ']';
+  if (v !== null && typeof v === 'object') {
+    return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ': ' + jsonCanonico(v[k])).join(', ') + '}';
+  }
+  return JSON.stringify(v);
+}
+
+async function situacaoDaVitoria(txid) {
+  try {
+    const r = await fetch('/api/v1/mint_status/' + txid);
+    const j = await r.json();
+    return j.estado || 'desconhecido';
+  } catch (e) { return 'desconhecido'; }
+}
+
+const INTERVALO_CONSULTA_MS = 5000;
+
+async function enviarVitoria(tx, aoRepetir, saldoAntes) {
+  const txid = await sha256Hex(jsonCanonico(tx));
+  let ultimo = { httpStatus: 0, body: { motivo: 'sem_conexao' } };
+  let incerto = true;
+
+  const jaContada = async () => {
+    const e = await situacaoDaVitoria(txid);
+    if (e === 'confirmado') return { httpStatus: 200, body: { status: true, confirmado: false, txid, motivo: 'aguardando_bloco' } };
+    if (e === 'pendente') return { httpStatus: 200, body: { status: true, confirmado: false, txid, motivo: 'aguardando_bloco' } };
+
+    const agora = await lerSaldo();
+    if (saldoAntes !== undefined && saldoAntes !== null && agora !== null && agora > saldoAntes)
+      return { httpStatus: 200, body: { status: true, confirmado: false, txid, motivo: 'aguardando_bloco' } };
+    return null;
+  };
+  for (let i = 0; i < 12; i++) {
+    if (i > 0 || incerto) { const c = await jaContada(); if (c) return c; }
+    try {
+      const s = await submitTransaction(tx);
+      const motivo = (s.body && s.body.motivo) || '';
+      if (s.body && s.body.status) return s;
+      if (motivo === 'duplicada') return { httpStatus: 200, body: { status: true, confirmado: false, txid, motivo: 'aguardando_bloco' } };
+      ultimo = s;
+      if (!(s.httpStatus === 429 || s.httpStatus >= 500 || MOTIVOS_PASSAGEIROS.indexOf(motivo) >= 0)) {
+
+        if (i > 0 || incerto) { const c = await jaContada(); if (c) return c; }
+        return s;
+      }
+      if (s.httpStatus === 0 || s.httpStatus >= 500 || !s.body || s.body.parse_error) incerto = true;
+    } catch (e) {
+      incerto = true;
+      ultimo = { httpStatus: 0, body: { motivo: 'sem_conexao' } };
+    }
+    if (aoRepetir) aoRepetir(i + 1);
+    await new Promise(r => setTimeout(r, Math.min(1000 * (i + 1), 5000)));
+  }
+  { const c = await jaContada(); if (c) return c; }
+  return ultimo;
+}
+
+let esperaTimer = null;
+const esperaMemoria = {};
+
+function lerUltimaVitoria() {
+  try {
+    const v = localStorage.getItem('ameixa_ultima_vitoria_' + address);
+    if (v) return Math.max(Number(v) || 0, esperaMemoria[address] || 0);
+  } catch (e) {  }
+  return esperaMemoria[address] || 0;
+}
+
+function gravarUltimaVitoria(ms) {
+  esperaMemoria[address] = ms;
+  try { localStorage.setItem('ameixa_ultima_vitoria_' + address, String(ms)); } catch (e) {  }
+}
+
+function textoTempo(seg) {
+  seg = Math.max(0, Math.ceil(seg));
+  if (seg < 60) return seg + ' s';
+  const m = Math.floor(seg / 60), r = seg % 60;
+  return m + ' min' + (r ? ' ' + r + ' s' : '');
+}
+
+function mostrarEspera(el, prefixoHtml, cooldownS) {
+  if (esperaTimer) { clearInterval(esperaTimer); esperaTimer = null; }
+  const render = () => {
+    const restante = (lerUltimaVitoria() + cooldownS * 1000 - Date.now()) / 1000;
+    if (restante <= 0) {
+      el.innerHTML = prefixoHtml + '<br><span class="muted">You can mine again now.</span>';
+      if (esperaTimer) { clearInterval(esperaTimer); esperaTimer = null; }
+      return;
+    }
+    el.innerHTML = prefixoHtml +
+      '<br><span class="muted">The network accepts one win per address every ' + textoTempo(cooldownS) +
+      '. Next win possible in <b>' + textoTempo(restante) + '</b>.</span>';
+  };
+  render();
+  esperaTimer = setInterval(render, 1000);
+}
+
+function chavePendente() { return 'ameixa_vitoria_pendente_' + address; }
+function salvarPendente(tx, numero, saldoAntes) {
+  try { localStorage.setItem(chavePendente(), JSON.stringify({ tx, numero, saldoAntes, em: Date.now() })); } catch (e) {  }
+}
+function lerPendente() {
+  try { const v = localStorage.getItem(chavePendente()); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+}
+function limparPendente() { try { localStorage.removeItem(chavePendente()); } catch (e) {  } }
+
+async function entregarVitoria(tx, numero, saldoAntes, cooldownS, resultado) {
+  salvarPendente(tx, numero, saldoAntes);
+  let sent;
+  for (let rodada = 0; rodada < 180; rodada++) {
+    sent = await enviarVitoria(tx, (n) => {
+      resultado.innerHTML = `<span class="muted">Win found (number ${numero}). Sending it to the network (attempt ${n})...</span>`;
+    }, saldoAntes);
+    const m = (sent.body && sent.body.motivo) || '';
+    const passageira = !(sent.body && sent.body.status) &&
+      (sent.httpStatus === 0 || sent.httpStatus === 429 || sent.httpStatus >= 500 ||
+       m === 'sem_conexao' || MOTIVOS_PASSAGEIROS.indexOf(m) >= 0);
+    if (!passageira) break;
+    resultado.innerHTML = `<span class="ok">Win found (number ${numero}).</span><br>
+      <span class="muted">It is saved in this browser and is being sent as soon as the connection and the server allow. Keep this page open; if you close it, the win is sent when you open it again.</span>`;
+    await new Promise(r => setTimeout(r, 10000));
+  }
+  if (sent.body && sent.body.status && sent.body.confirmado) {
+
+    gravarUltimaVitoria(Date.now());
+    limparPendente();
+    await refreshBalance();
+    mostrarEspera(resultado, `<span class="ok">You won!</span> Number ${numero}, confirmed in block ${sent.body.altura}.`, cooldownS);
+  } else if (sent.body && sent.body.status) {
+
+    gravarUltimaVitoria(Date.now());
+    resultado.innerHTML = `<span class="muted">Win received (number ${numero}). Confirming it in a block...</span>`;
+    const fim = await acompanharEnvio(sent.body.txid, saldoAntes);
+    await refreshBalance();
+    if (fim.estado === 'confirmado') {
+      limparPendente();
+      mostrarEspera(resultado, `<span class="ok">You won!</span> Number ${numero}, confirmed.`, cooldownS);
+    } else if (fim.estado === 'recusado') {
+      gravarUltimaVitoria(0);
+      limparPendente();
+      resultado.innerHTML = `<span class="err">Your number matched, but the network could not place this win in a block.</span><br>
+        <span class="muted">This can happen when the last available coins go to other wins at the same moment. Nothing was lost. Press Mine to continue.</span>`;
+    } else {
+      mostrarEspera(resultado, `<span class="ok">Win received.</span> Number ${numero}. It is queued and will appear in your balance shortly; press Refresh.`, cooldownS);
+    }
+  } else {
+
+    const m0 = (sent.body && sent.body.motivo) || '';
+    if (sent.httpStatus === 0 || sent.httpStatus === 429 || sent.httpStatus >= 500 || m0 === 'sem_conexao' ||
+        MOTIVOS_PASSAGEIROS.indexOf(m0) >= 0) {
+
+      resultado.innerHTML = `<span class="ok">Win found (number ${numero}).</span><br>
+        <span class="muted">It is still saved in this browser and could not be delivered yet. Reload this page when your connection is back and it will be sent automatically.</span>`;
+      return;
+    }
+    limparPendente();
+    if ((lerUltimaVitoria() + cooldownS * 1000 - Date.now()) > 0) {
+      mostrarEspera(resultado, '<span class="err">Not accepted: this address won too recently.</span>', cooldownS);
+      return;
+    }
+    const motivo = (sent.body && sent.body.motivo) || '';
+    const regraAndou = ['ref_fora_da_janela', 'estado_mudou', 'nao_e_vitoria', 'nao_atinge_alvo',
+                        'numero_fora_da_fase', 'seed_nao_corresponde_ao_trabalho', 'seed_ja_usada'];
+    if (sent.httpStatus === 429 || motivo === 'servidor_ocupado') {
+      resultado.innerHTML = `<span class="err">The server is busy right now.</span><br>
+        <span class="muted">Your attempt was not counted. Press Mine to try again in a moment.</span>`;
+    } else if (motivo === 'virada_de_fase') {
+      resultado.innerHTML = `<span class="err">Your number matched, but the network was crossing into the next phase and could not take this win.</span><br>
+        <span class="muted">Nothing was lost. The new phase rules apply now: press Mine to continue.</span>`;
+    } else if (motivo === 'cooldown') {
+      resultado.innerHTML = `<span class="err">Your number matched, but this address already won recently.</span><br>
+        <span class="muted">The network accepts one win per address every ${textoTempo(cooldownS)}. This can happen if the same key was used in another browser. Wait and press Mine again.</span>`;
+    } else if (motivo === 'teto_de_emissao' || motivo === 'sem_moeda_reciclada') {
+      resultado.innerHTML = `<span class="err">Your number matched, but all coins available right now have already been mined.</span><br>
+        <span class="muted">Coins from transfer fees return to mining as they build up. Try again later.</span>`;
+    } else if (motivo === 'sem_conexao') {
+      resultado.innerHTML = `<span class="err">Connection lost while sending your win.</span><br>
+        <span class="muted">Check your connection and press Mine to continue.</span>`;
+    } else if (motivo === 'mint_ja_pendente') {
+      resultado.innerHTML = `<span class="muted">A win from this address is already being confirmed. Check your balance in a moment.</span>`;
+    } else if (regraAndou.some(m => motivo === m || motivo.indexOf(m) === 0) || /winning|target|seed|phase|range/.test(motivo)) {
+      resultado.innerHTML = `<span class="err">The rules moved on before this attempt was confirmed.</span><br>
+        <span class="muted">It was not counted as a win and nothing was lost. Press Mine to continue.</span>`;
+    } else {
+      resultado.innerHTML = `
+        <span class="err">The network did not accept this submission.</span><br>
+        <span class="muted">It was not counted as a win. Press Mine to try again.</span><br>
+        <span class="muted">Reason: <span id="mineErrBody"></span></span>`;
+      document.getElementById('mineErrBody').textContent = motivo || ('HTTP ' + sent.httpStatus);
+    }
+  }
+
+}
+
+let entregando = false;
+async function retomarPendente() {
+  const pend = lerPendente();
+  if (!pend || !pend.tx || entregando) return false;
+  entregando = true;
+  const btn = document.getElementById('btnMinerar');
+  const resultado = document.getElementById('resultado');
+  btn.disabled = true;
+  try {
+    let cd = 60;
+    try { const i = await fetchMiningInfo(); if (i && Number.isInteger(i.cooldown_seconds)) cd = i.cooldown_seconds; } catch (e) {  }
+    resultado.innerHTML = `<span class="muted">A win found earlier (number ${pend.numero}) is being delivered...</span>`;
+    await entregarVitoria(pend.tx, pend.numero, pend.saldoAntes, cd, resultado);
+  } finally { btn.disabled = false; entregando = false; }
+  return true;
+}
+
+document.getElementById('btnMinerar').addEventListener('click', async () => {
+  const btn = document.getElementById('btnMinerar');
+  const resultado = document.getElementById('resultado');
+  if (lerPendente()) { await retomarPendente(); return; }
+  btn.disabled = true;
+  resultado.textContent = '';
+
+  try {
+    const info = await fetchMiningInfo();
+    if (!info || typeof info.prev_hash !== 'string' || !Number.isInteger(info.pow_bits)) {
+      resultado.innerHTML = `<span class="err">The server is busy right now.</span><br>
+        <span class="muted">Nothing was lost. Press Mine again in a moment.</span>`;
+      return;
+    }
+    document.getElementById('rangeMax').textContent = info.range;
+    if (info.v2_only_wins === true && !carteiraV2) {
+      resultado.innerHTML = '<span class="err">Upgrade your wallet to keep mining.</span>';
+      document.getElementById('upgradeRow').style.display = 'block';
+      return;
+    }
+    const numeroTexto = document.getElementById('numero').value.trim();
+
+    if (!/^[0-9]+$/.test(numeroTexto)) {
+      resultado.innerHTML = `<span class="err">Enter a single whole number, with no extra characters.</span>`;
+      return;
+    }
+
+    const numero = parseInt(numeroTexto, 10);
+
+    if (!(numero >= 1 && numero <= info.range)) {
+      resultado.innerHTML = `<span class="err">Choose a number between 1 and ${info.range}.</span>`;
+      return;
+    }
+
+    const restanteAntes = (lerUltimaVitoria() + info.cooldown_seconds * 1000 - Date.now()) / 1000;
+    if (restanteAntes > 0) {
+      mostrarEspera(resultado, '<span class="err">Wait before mining again.</span>', info.cooldown_seconds);
+      return;
+    }
+
+    document.getElementById('progress').textContent = 'searching...';
+    const r = await mine(info, numero);
+    document.getElementById('progress').textContent = '';
+
+    if (r.status === 'out_of_range') {
+      resultado.innerHTML = `<span class="err">The rules changed while mining: choose a number between 1 and ${r.range}.</span>`;
+    } else if (r.status === 'lose') {
+      resultado.innerHTML = `Not this time. Drawn number: ${r.number} (${r.attempts.toLocaleString()} attempts)`;
+    } else {
+      await entregarVitoria(r.tx, r.number, await lerSaldo(), info.cooldown_seconds, resultado);
+    }
+  } catch (e) {
+    resultado.innerHTML = '<span class="err">Error: </span>';
+    resultado.querySelector('.err').textContent = 'Error: ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+const MINIMO_PARA_MOVER_MICRO = 10000;
+
+async function saldoAntigo() {
+  if (!keyPair) return null;
+  const antigo = await deriveAddress(keyPair);
+  const r = await fetch('/api/v1/address/' + antigo);
+  const j = await r.json();
+  return { antigo, micro: j.balance_micro, nonce: j.nonce };
+}
+
+async function mostrarUpgradeSePreciso(info) {
+  const row = document.getElementById('upgradeRow');
+  const ativa = PQ !== null && info && info.v22 === true;
+  if (!ativa) { row.style.display = 'none'; return; }
+  if (!carteiraV2) { row.style.display = 'block'; return; }
+  try {
+    const s = await saldoAntigo();
+    row.style.display = (s && s.micro >= MINIMO_PARA_MOVER_MICRO) ? 'block' : 'none';
+  } catch (e) {  }
+}
+
+document.getElementById('btnUpgrade').addEventListener('click', async () => {
+  const btn = document.getElementById('btnUpgrade');
+  const out = document.getElementById('upgradeResult');
+  out.textContent = '';
+  btn.disabled = true;
+  try {
+    const { ativa } = await v22Ativa();
+    if (!ativa) return;
+    const nova = !carteiraV2;
+    if (nova) {
+      const seed = PQ.novaSeed();
+      localStorage.setItem('ameixa_seed_v2', seed);
+      if (localStorage.getItem('ameixa_seed_v2') !== seed) throw new Error('storage');
+      usarV2(seed);
+      document.getElementById('address').textContent = address;
+      document.getElementById('seed').textContent = chaveParaMostrar();
+      document.getElementById('seedBox').style.display = 'block';
+      document.getElementById('btnShowSeed').textContent = 'Hide my key';
+    }
+    const s = await saldoAntigo();
+    if (s && s.micro >= MINIMO_PARA_MOVER_MICRO) {
+      const msgBytes = new TextEncoder().encode(`${s.antigo}->${address}:${s.micro}:${s.nonce}`);
+      const sig = keyPair.assinar(await sha256Bytes(msgBytes));
+      const tx = {
+        type: 'transfer', src: s.antigo, dst: address, amount: s.micro, nonce: s.nonce,
+        pub: pubKeyHex(keyPair),
+        sig: bytesToHex(sig),
+        msg: bytesToHex(msgBytes),
+      };
+      const sent = await submitTransaction(tx);
+      if (!(sent.body && sent.body.status)) {
+        out.innerHTML = '<span class="err">The balance did not move yet. Nothing was lost; try again in a moment.</span>';
+        return;
+      }
+    }
+    out.innerHTML = '<span class="ok">Wallet upgraded. Write down your new key: the old one no longer opens these coins.</span>';
+    document.getElementById('upgradeRow').style.display = 'none';
+    await refreshBalance();
+  } catch (e) {
+    out.innerHTML = '<span class="err">The upgrade did not finish. Nothing was lost; try again in a moment.</span>';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+(async () => {
+  if (!(await loadOrCreateWallet())) return;
+  try {
+    const info = await fetchMiningInfo();
+    document.getElementById('rangeMax').textContent = info.range;
+    await refreshBalance();
+    await mostrarUpgradeSePreciso(info);
+  } catch (e) {  }
+  await retomarPendente();
+  window.addEventListener('online', () => { retomarPendente(); });
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,12 @@
+venv/
+__pycache__/
+*.pyc
+ledger/blocks.jsonl
+ledger/blocks.jsonl.idx.sqlite
+ledger/state.json
+ledger/mempool.json
+ledger/forks.jsonl
+p2p/peers.json
+p2p/banned.json
+wallet/data/
+config/checkpoints.json

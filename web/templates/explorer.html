@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>AMEIXA Explorer</title>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16x16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
+    <link rel="manifest" href="/static/site.webmanifest">
+    <meta name="theme-color" content="#0f1115">
+    <style>
+        body { font-family: Arial; background:#111; color:#eee; padding:20px; }
+        h1 { margin-bottom:10px; }
+        .box { background:#1b1b1b; padding:15px; border-radius:8px; margin-bottom:15px; }
+        input, button { padding:6px; }
+        pre { background:#000; padding:10px; overflow:auto; }
+        a { color:#6cf; cursor:pointer; }
+    </style>
+</head>
+<body>
+
+<p><a href="/">&larr; Back to Ameixa</a></p>
+
+<h1>🔎 AMEIXA Explorer</h1>
+
+<div class="box" id="status"></div>
+
+<div class="box">
+    <h3>Search</h3>
+    <input id="query" placeholder="address or txid" size="70">
+    <button id="btnSearch" type="button">Search</button>
+</div>
+
+<div class="box">
+    <h3>Latest Blocks</h3>
+    <div id="blocks"></div>
+</div>
+
+<div class="box">
+    <h3>Result</h3>
+    <pre id="result"></pre>
+</div>
+
+<p><a href="/">&larr; Back to Ameixa</a></p>
+
+<script>
+async function loadStatus() {
+    const r = await fetch("/api/v1/status");
+    const s = await r.json();
+
+    document.getElementById("status").innerHTML =
+        "<b>Height:</b> " + s.height +
+        " | <b>Supply:</b> " + s.supply +
+        " | <b>Network:</b> " + s.network +
+        " | <b>Protocol:</b> v" + s.protocol_version;
+}
+
+async function loadBlocks() {
+    const r = await fetch("/api/v1/blocks");
+    const d = await r.json();
+
+    let html = "";
+
+    const last = d.blocks.slice(-10).reverse();
+
+    for (const b of last) {
+        html += `<div>
+            <b>#${b.height}</b>
+            hash=${b.hash}
+        </div>`;
+    }
+
+    document.getElementById("blocks").innerHTML = html;
+}
+
+async function search() {
+    const q = document.getElementById("query").value.trim();
+    if (!q) return;
+
+    let r = await fetch("/api/v1/address/" + q);
+
+    if (r.status === 200) {
+        document.getElementById("result").textContent =
+            JSON.stringify(await r.json(), null, 2);
+        return;
+    }
+
+    r = await fetch("/api/v1/tx/" + q);
+
+    if (r.status === 200) {
+        document.getElementById("result").textContent =
+            JSON.stringify(await r.json(), null, 2);
+        return;
+    }
+
+    document.getElementById("result").textContent = "Not found";
+}
+
+document.getElementById('btnSearch').addEventListener('click', search);
+loadStatus();
+loadBlocks();
+</script>
+
+</body>
+</html>

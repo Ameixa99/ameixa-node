@@ -1,0 +1,25 @@
+<footer>
+    AMEIXA. A permissionless, self-custodial currency. Not an investment: no coins are sold and no return is promised.
+    <br><a href="/">Home</a> &middot; <a href="/about">About</a> &middot; <a href="/explorer">Explorer</a> &middot; <a href="/host-guide">Host guide</a> &middot; <a href="/about#notice">Notice</a> &middot; <a href="/about#contact">Contact</a>
+    {% if apoio_bitcoin %}
+    <div style="margin-top:18px;">
+        <strong>Help keep Ameixa running.</strong> Hosting and development have real costs.
+        Voluntary Bitcoin donations to the address below help cover them.
+        <br><code style="word-break:break-all;">{{ apoio_bitcoin }}</code>
+    </div>
+    {% endif %}
+</footer>
+<script>
+(function () {
+  var els = document.querySelectorAll('.js-contato');
+  for (var i = 0; i < els.length; i++) {
+    els[i].addEventListener('click', function (e) {
+      e.preventDefault();
+      var a = ['ameixa99', 'proton.me'].join('@');
+      var sel = document.getElementById('contato-assunto');
+      var s = this.getAttribute('data-assunto') || (sel ? sel.value : 'Question');
+      window.location.href = 'mailto:' + a + '?subject=' + encodeURIComponent('Ameixa: ' + s);
+    });
+  }
+})();
+</script>

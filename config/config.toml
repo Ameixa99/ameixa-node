@@ -1,0 +1,32 @@
+# ============================
+# AMEIXA NODE CONFIG
+# ============================
+# Values used by this node. Only `web_mining_enabled` and `enable_rate_limit` are read from this file;
+# the other entries document the values the node uses.
+
+node_id = "node-1"
+
+network_id = "ameixa-mainnet"
+
+port = 8000
+
+data_dir = "./ledger"
+
+auto_mine = true
+
+# Seed nodes for P2P bootstrap (final phase only)
+seed_nodes = []
+
+# Snapshot bootstrap (future use)
+snapshot_url = ""
+
+# API rate limits (seconds windows handled in code)
+enable_rate_limit = true
+
+# Mempool rules
+mempool_ttl_seconds = 600
+
+# If true, the public site lets visitors mine directly from the page using the SERVER's processor.
+# If false, the site is used to create a wallet and send/receive; mining is done by the visitor's own
+# widget, which uses the visitor's browser and does not depend on this option.
+web_mining_enabled = false
