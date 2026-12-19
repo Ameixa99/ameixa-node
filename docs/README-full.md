@@ -131,7 +131,7 @@ contradicts a checkpoint.
 - `python3 ferramentas/verificar_cadeia_existente.py ledger/blocks.jsonl` — read-only check of an
   existing chain against the canonical address format and the strict block rules.
 - `python3 ferramentas/carteira.py` — command-line wallet (quantum-resistant `AMEIXA1` address, key file
-  encrypted with a passphrase): new, address, key, balance, upgrade of an older key, send.
+  encrypted with a passphrase): new, address, key, balance, upgrade of an older key, send, mine.
 - `python3 ferramentas/conferir_versao.py` — verifies a downloaded release (see `SECURITY.md`).
 - `python3 ferramentas/montar_versao.py` — builds a release the same way every time (reproducible build).
 - `python3 ferramentas/podar_historico.py` — with the node stopped, keeps only block headers below the

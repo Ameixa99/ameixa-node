@@ -9,18 +9,23 @@
     python ferramentas/carteira.py upgrade <wallet file> [--node URL]
         moves the whole balance of an old key (typed, hidden) to the wallet's AMEIXA1 address
     python ferramentas/carteira.py send <wallet file> <to address> <amount> [--node URL]
+    python ferramentas/carteira.py mine <wallet file> [--number N] [--wins N] [--node URL]
+        mines with this computer: each try picks a number (random, or the one given with --number)
+        and wins 1 AMEIXA when it is drawn; stops after --wins wins, or with Ctrl+C
 
 The key never leaves this computer: only signed transactions are sent to the node."""
 import getpass
 import json
 import os
+import random
 import sys
 import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from ledger import pq, regras_v2  # noqa: E402
-from ledger.phases import MICRO_PER_COIN  # noqa: E402
+from ledger.phases import MICRO_PER_COIN, sorteio_do_seed  # noqa: E402
+from ledger.pow_hash import memory_hard_hexdigest  # noqa: E402
 from release import assinatura  # noqa: E402
 from wallet.wallet import Wallet  # noqa: E402
 
@@ -111,6 +116,113 @@ def _enviar_v2(no, k, conteudo):
     return _post(no, tx)
 
 
+def _opcao(args, nome):
+    if nome in args:
+        i = args.index(nome)
+        try:
+            valor = int(args[i + 1])
+        except (IndexError, ValueError):
+            sys.exit("%s needs a whole number." % nome)
+        del args[i:i + 2]
+        return valor
+    return None
+
+
+def _info_valida(info):
+    return isinstance(info, dict) and isinstance(info.get("prev_hash"), str) and isinstance(info.get("pow_bits"), int)
+
+
+def _tentar(no, endereco, numero, info):
+    """One try, as the web wallet does it: search for a seed under the target, then the draw decides.
+    Returns ("win", content to sign, info) or ("lose", drawn number, info)."""
+    cur = info
+    base, bits_base, fase_base = cur["prev_hash"], cur["pow_bits"], cur["phase"]
+
+    def bits(p):
+        return bits_base if (p.get("window") and p["phase"] == fase_base) else p["pow_bits"]
+
+    alvo = 1 << (256 - bits(cur))
+    nonce = random.randrange(2 ** 31)
+    checado = time.monotonic()
+    while True:
+        dados = base + endereco + json.dumps([numero]) + str(nonce)
+        seed = memory_hard_hexdigest(dados.encode())
+        if int(seed, 16) < alvo:
+            sorteado = sorteio_do_seed(seed, {"phase": cur["phase"], "range": cur["range"]})
+            if sorteado != numero:
+                return "lose", sorteado, cur
+            try:
+                novo = _get(no, "/api/v1/mining_info")
+                if _info_valida(novo):
+                    cur = novo
+            except Exception:
+                pass
+            base_ok = base in cur.get("recent", []) if cur.get("window") else cur["prev_hash"] == base
+            ainda = sorteio_do_seed(seed, {"phase": cur["phase"], "range": cur["range"]}) == numero
+            if base_ok and int(seed, 16) < (1 << (256 - bits(cur))) and ainda:
+                conteudo = {"type": "mint2", "dst": endereco, "amount": 1, "numbers": [numero],
+                            "seed": seed, "nonce": str(nonce)}
+                if cur.get("recycled") is True:
+                    conteudo["recycled"] = True
+                if cur.get("window"):
+                    conteudo["ref"] = base
+                return "win", conteudo, cur
+            if not base_ok:
+                base, bits_base, fase_base = cur["prev_hash"], cur["pow_bits"], cur["phase"]
+            if not 1 <= numero <= cur["range"]:
+                return "lose", None, cur
+            alvo = 1 << (256 - bits(cur))
+        nonce += 1
+        if time.monotonic() - checado > 1:
+            checado = time.monotonic()
+            try:
+                novo = _get(no, "/api/v1/mining_info")
+            except Exception:
+                novo = None
+            if _info_valida(novo) and novo["prev_hash"] != cur["prev_hash"]:
+                cur = novo
+                if not (cur.get("window") and base in cur.get("recent", [])):
+                    base, bits_base, fase_base = cur["prev_hash"], cur["pow_bits"], cur["phase"]
+                alvo = 1 << (256 - bits(cur))
+                if not 1 <= numero <= cur["range"]:
+                    return "lose", None, cur
+
+
+def minerar(no, k, numero_fixo=None, vitorias=None, saida=print):
+    info = _rede(no)
+    ganhas = tentativa = 0
+    saida("Mining to %s. Press Ctrl+C to stop." % k.address)
+    try:
+        while vitorias is None or ganhas < vitorias:
+            numero = numero_fixo if numero_fixo is not None else random.randint(1, info["range"])
+            if not 1 <= numero <= info["range"]:
+                sys.exit("In phase %d the number must be between 1 and %d." % (info["phase"], info["range"]))
+            tentativa += 1
+            resultado, valor, info = _tentar(no, k.address, numero, info)
+            if resultado == "lose":
+                if valor is not None:
+                    saida("Try %d: your number %d, drawn %d." % (tentativa, numero, valor))
+                continue
+            r = _enviar_v2(no, k, valor)
+            if r.get("status"):
+                ganhas += 1
+                saida("Try %d: your number %d was drawn. You won 1 AMEIXA%s." % (
+                    tentativa, numero, "" if r.get("confirmado") else " (waiting for the block)"))
+                espera = int(info.get("cooldown_seconds", 60)) + 2
+                if vitorias is None or ganhas < vitorias:
+                    saida("Next try in %d s (each address waits between wins in this phase)." % espera)
+                    time.sleep(espera)
+            else:
+                saida("Try %d: the win was not accepted (%s). Trying again." % (
+                    tentativa, r.get("motivo") or r.get("reason") or r.get("error")))
+                time.sleep(5)
+            info = _rede(no)
+    except KeyboardInterrupt:
+        saida("Stopped.")
+    saida("Wins this session: %d" % ganhas)
+    return ganhas
+
+
 def main(argv):
     args = list(argv[1:])
     no = _no(args)
@@ -156,6 +268,11 @@ def main(argv):
             sys.exit("Not accepted (%s). Nothing was lost; try again later." % (r.get("reason") or r.get("motivo") or r))
         print("Sent. Waiting for the block...")
         print("Done." if _acompanhar(no, antiga.address, nonce) else "Still waiting; check the balance later.")
+    elif cmd == "mine" and len(args) >= 2:
+        numero, vitorias = _opcao(args, "--number"), _opcao(args, "--wins")
+        if len(args) != 2:
+            sys.exit(__doc__)
+        minerar(no, _abrir(args[1]), numero, vitorias)
     elif cmd == "send" and len(args) == 4:
         k = _abrir(args[1])
         para, micro = args[2], _micro(args[3])

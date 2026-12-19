@@ -34,12 +34,12 @@ Leave the window open: it is your node running. To stop it, press **Ctrl+C**. To
 Useful options: `--port 8001` (use another port), `--no-browser` (do not open the page automatically).
 
 ## Check that it works
-Open http://127.0.0.1:8000/api/v1/status in your browser. The `height` is the number of the newest block your node has; it grows as the chain downloads and as new blocks arrive. To compare with another node, open the same address on it (`https://<node address>/api/v1/status`): the heights should match, or differ by 1 while a block arrives.
+With your node running, open http://127.0.0.1:8000/api/v1/status in your browser (this address is your own computer, so it only opens while the node runs). The `height` is the number of the newest block your node has; it grows as the chain downloads and as new blocks arrive. To compare with another node, open the same address on it (`https://<node address>/api/v1/status`): the heights should match, or differ by 1 while a block arrives.
 
 If the command printed another port, use that number instead of `8000`.
 
 ## Your wallet
-Open http://127.0.0.1:8000/wallet. Your key is created and kept only in your own browser; the node never sees it. **Save the key** (use "Show my key"): without it, the coins cannot be recovered.
+With your node running, open http://127.0.0.1:8000/wallet. Your key is created and kept only in your own browser; the node never sees it. **Save the key** (use "Show my key"): without it, the coins cannot be recovered.
 
 To mine, press **Mine** on the same page. Your browser does the work and the rewards go to the wallet of that page.
 
@@ -50,8 +50,9 @@ For keys you keep outside the browser (large balances, offline backups) there is
 python ferramentas/carteira.py new my-wallet.json
 python ferramentas/carteira.py upgrade my-wallet.json
 python ferramentas/carteira.py send my-wallet.json <address> <amount>
+python ferramentas/carteira.py mine my-wallet.json
 ```
-Run `python ferramentas/carteira.py` to see every command.
+`mine` mines with this computer to the wallet's address: each try picks a number and wins 1 AMEIXA when that number is drawn. Stop it with **Ctrl+C**, or give `--wins 5` to stop after 5 wins and `--number 7` to always choose the same number. Run `python ferramentas/carteira.py` to see every command.
 
 ## Finding other nodes
 On its first start, the node contacts the addresses listed in `config/seeds.json`. From them it learns the addresses of other nodes and keeps them in `p2p/peers.json`, so later starts reach the network through any node it already knows.

@@ -90,7 +90,7 @@ def _ler_blocos_jsonl(caminho):
 
 from ledger.armazem import Armazem, Blocos, ListaCadeia
 from ledger import estado_v22, regras_v2, retrato
-from ledger.limits import MAX_TXS_PER_BLOCK, cabecalho_com_campos_conhecidos, block_within_limits, bloco_com_campos_conhecidos, tx_within_limits, tx_canonica
+from ledger.limits import MAX_TXS_PER_BLOCK, MAX_BLOCK_BYTES, cabecalho_com_campos_conhecidos, block_within_limits, bloco_com_campos_conhecidos, tx_within_limits, tx_canonica
 from ledger.limits import assinatura_baixo_s
 
 MAX_TX_PER_BLOCK = MAX_TXS_PER_BLOCK
@@ -1507,6 +1507,7 @@ class Blockchain:
 
 
     MARGEM_PRODUCAO_S = 30
+    FOLGA_CABECALHO_BYTES = 4096   # space kept for the header when building a block
     ESTADOS_RECENTES = 4
     ESTADOS_RECENTES_MAX_CONTAS = 50_000
 
@@ -1573,12 +1574,24 @@ class Blockchain:
             accepted = []
             rejected = []
 
+            # Room for transactions: the block size limit minus space for the header.
+            espaco = (regras_v2.MAX_BLOCK_BYTES_V2 if v22 else MAX_BLOCK_BYTES) - self.FOLGA_CABECALHO_BYTES
+            ocupado = 0
+
             for tx in candidate_txs:
                 if len(accepted) >= MAX_TXS_PER_BLOCK:
                     break
                 try:
+                    tamanho = len(json.dumps(tx)) + 2
+                except (TypeError, ValueError) as e:
+                    rejected.append((tx, str(e)))
+                    continue
+                if ocupado + tamanho > espaco:
+                    break
+                try:
                     self._apply_tx(working_state, tx, parent["hash"], timestamp)
                     accepted.append(tx)
+                    ocupado += tamanho
                 except Exception as e:
                     rejected.append((tx, str(e)))
 
@@ -1617,7 +1630,7 @@ class Blockchain:
                     produtores.mensagem_assinatura({"hash": block.block_hash})).hex()
             raw = block.to_dict()
 
-            if not block.verify() or (
+            if not block.verify() or not block_within_limits(raw) or (
                     producer_pub is not None and not produtores.assinatura_valida(raw)):
                 raise RuntimeError("the block just built does not pass the network rules")
 

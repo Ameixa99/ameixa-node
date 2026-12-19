@@ -18,7 +18,7 @@ from ledger.muhash import MuHash3072
 INTERVALO = 1000
 GUARDAR = 3
 PASTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "estados")
-POR_PAGINA = 2000
+POR_PAGINA = 1000
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
