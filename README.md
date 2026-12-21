@@ -60,7 +60,9 @@ On its first start, the node contacts the addresses listed in `config/seeds.json
 To add other nodes, create the file `config/my-seeds.json` with their addresses, for example `["https://some-node.example.org"]`, and start the node again. The node reads it together with `config/seeds.json`. Leave `config/seeds.json` as it is: it is part of the signed release. Anyone who runs a public node (see `docs/HOST-NODE.md`) can share its address so that others can join through it.
 
 ## Update
-Download the repository again (or run `git pull`) and run the same command. Keep your node on the latest version so it follows the network.
+A new installation needs only the latest release; older versions are not needed.
+
+If you already run a node: download the repository again (or run `git pull`), extract it over your node folder so your chain and wallet data stay in place, and run the same command. Keep your node on the latest version so it follows the network.
 
 Before using a downloaded release, verify it: see "Verify what you download" in `SECURITY.md`.
 
