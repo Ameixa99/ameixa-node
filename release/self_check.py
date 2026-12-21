@@ -6,8 +6,8 @@ import json
 import os
 import sys
 
-from release import assinatura
-from release.chaves_oficiais import CHAVES_OFICIAIS
+from release import signing as assinatura
+from release.official_keys import CHAVES_OFICIAIS
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CODIGO = (".py", ".html", ".js", ".mjs", ".css", ".json", ".txt", ".md", ".sha384")

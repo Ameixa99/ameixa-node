@@ -22,7 +22,7 @@ def sha256(data: bytes) -> str:
 
 
 def _v22(height) -> bool:
-    from ledger import produtores
+    from ledger import producers as produtores
     return produtores.v22(height)
 
 
@@ -103,7 +103,7 @@ class Block:
 
         self.v22 = height > 0 and _v22(height)
         if self.v22:
-            from ledger import regras_v2
+            from ledger import rules_v2 as regras_v2
             self.merkle_root = regras_v2.merkle_root(self.txs)
             self.witness_root = regras_v2.witness_root(self.txs) if witness_root is None else witness_root
             self.state_root = state_root
@@ -195,7 +195,7 @@ class Block:
             return not self.v22 or (_hash_hex(self.witness_root) and _hash_hex(self.state_root))
 
         if self.v22:
-            from ledger import regras_v2
+            from ledger import rules_v2 as regras_v2
             if not (_hash_hex(self.witness_root) and _hash_hex(self.state_root)):
                 return False
             if regras_v2.merkle_root(self.txs) != self.merkle_root:

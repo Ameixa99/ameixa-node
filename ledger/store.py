@@ -11,7 +11,7 @@ import os
 import sqlite3
 import threading
 
-from ledger import arquivo_cadeia
+from ledger import chain_file as arquivo_cadeia
 
 
 class Armazem:

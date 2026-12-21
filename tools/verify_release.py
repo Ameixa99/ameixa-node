@@ -1,7 +1,7 @@
 """Verifies a downloaded release before it is used.
 
-    python ferramentas/conferir_versao.py <ameixa-node-X.zip> [<SHA256SUMS> <SHA256SUMS.sig>]
-    python ferramentas/conferir_versao.py <ameixa-node-X.zip> --compare <source folder>
+    python tools/verify_release.py <ameixa-node-X.zip> [<SHA256SUMS> <SHA256SUMS.sig>]
+    python tools/verify_release.py <ameixa-node-X.zip> --compare <source folder>
 
 Checks that MANIFEST.sig is a valid signature of an official key (both ML-DSA-65 and SLH-DSA), that
 every file in the zip matches the manifest and that nothing was added. Prints the key id: compare it
@@ -14,8 +14,8 @@ import zipfile
 import hashlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from release import assinatura  # noqa: E402
-from release.chaves_oficiais import CHAVES_OFICIAIS  # noqa: E402
+from release import signing as assinatura  # noqa: E402
+from release.official_keys import CHAVES_OFICIAIS  # noqa: E402
 
 
 def conferir_zip(caminho, chaves=None):
@@ -57,7 +57,7 @@ def main(argv):
         elif assinatura.sha256_arquivo(argv[1]) not in soma.decode():
             ok, problemas = False, problemas + ["the zip does not match SHA256SUMS"]
     if len(argv) == 4 and argv[2] == "--compare" and manifesto:
-        from ferramentas.montar_versao import listar
+        from tools.build_release import listar
         proprio = assinatura.montar_manifesto(argv[3], listar(argv[3]), manifesto["version"])
         if proprio["files"] != manifesto["files"]:
             ok, problemas = False, problemas + ["your own build from the source gives different files"]

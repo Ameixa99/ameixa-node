@@ -145,7 +145,7 @@ def tx_within_limits(tx) -> bool:
 def _bloco_v22(height) -> bool:
     if not isinstance(height, int) or isinstance(height, bool):
         return False
-    from ledger import produtores
+    from ledger import producers as produtores
     return produtores.v22(height)
 
 
@@ -188,14 +188,14 @@ def block_within_limits(raw) -> bool:
         v22 = _bloco_v22(raw.get("height"))
         for tx in txs:
             if v22 and isinstance(tx, dict) and tx.get("type") in ("transfer2", "mint2"):
-                from ledger import regras_v2
+                from ledger import rules_v2 as regras_v2
                 if len(json.dumps(tx, sort_keys=True)) > regras_v2.MAX_TX_BYTES_V2:
                     return False
             elif not tx_within_limits(tx):
                 return False
 
         if v22:
-            from ledger import regras_v2
+            from ledger import rules_v2 as regras_v2
             return len(json.dumps(raw)) <= regras_v2.MAX_BLOCK_BYTES_V2
         return len(json.dumps(raw)) <= MAX_BLOCK_BYTES
     except Exception:

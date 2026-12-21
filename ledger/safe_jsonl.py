@@ -10,7 +10,7 @@ def recuperar_cauda_truncada(caminho):
     if not os.path.exists(caminho):
         return False
 
-    from ledger import arquivo_cadeia
+    from ledger import chain_file as arquivo_cadeia
     mexeu_no_prefixo = bool(arquivo_cadeia.recuperar(caminho))
 
     tamanho = os.path.getsize(caminho)

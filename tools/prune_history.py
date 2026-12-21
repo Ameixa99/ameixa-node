@@ -1,7 +1,7 @@
 """Keeps a full node small: replaces the blocks below its newest checkpoint state snapshot by their
 headers.
 
-    python ferramentas/podar_historico.py            (with the node stopped)
+    python tools/prune_history.py            (with the node stopped)
 
 The node keeps validating everything new and still knows the exact work of the whole chain (the
 weight committed by the snapshot). Old transactions are no longer kept: an operator who wants to
@@ -11,7 +11,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from ledger import retrato  # noqa: E402
+from ledger import snapshot as retrato  # noqa: E402
 from ledger.block import Block  # noqa: E402
 from ledger.chain import Blockchain, _escrever_arquivo_atomico  # noqa: E402
 from ledger.ledger import BLOCKS_FILE  # noqa: E402

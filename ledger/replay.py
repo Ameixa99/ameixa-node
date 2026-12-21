@@ -31,7 +31,7 @@ def main():
     from ledger.chain import Blockchain
 
     try:
-        from ledger import arquivo_cadeia
+        from ledger import chain_file as arquivo_cadeia
         with arquivo_cadeia.abrir(BLOCKS_FILE, "r") as f:
             cadeia = [json.loads(l) for l in f if l.strip()]
         Blockchain.__new__(Blockchain)._validate_full_chain(cadeia, enforce_genesis_pin=True)

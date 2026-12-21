@@ -1,7 +1,7 @@
 """Signed releases: a manifest with the SHA-256 of every file of a release, signed with the project
 release key using two signatures from different mathematical families (ML-DSA-65, FIPS 204, and
 SLH-DSA-SHAKE-128s, FIPS 205). A release is official only if both signatures verify against a key
-listed in release/chaves_oficiais.py."""
+listed in release/official_keys.py."""
 
 import base64
 import hashlib

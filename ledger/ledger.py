@@ -6,14 +6,14 @@ import re
 import hashlib
 import threading
 
-from ledger.jsonl_seguro import recuperar_cauda_truncada
-from ledger import produtores, regras_v2, retrato
-from ledger import arquivo_cadeia
+from ledger.safe_jsonl import recuperar_cauda_truncada
+from ledger import producers as produtores, rules_v2 as regras_v2, snapshot as retrato
+from ledger import chain_file as arquivo_cadeia
 
 from ecdsa import VerifyingKey, SECP256k1, BadSignatureError
 
 from ledger.crypto_lock import CRYPTO_LOCK
-from ledger.indice_tx import IndiceTx
+from ledger.tx_index import IndiceTx
 from ledger.phases import (
     MAX_SUPPLY,
     MICRO_PER_COIN,

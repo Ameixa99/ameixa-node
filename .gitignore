@@ -10,3 +10,4 @@ p2p/peers.json
 p2p/banned.json
 wallet/data/
 config/checkpoints.json
+config/my-seeds.json

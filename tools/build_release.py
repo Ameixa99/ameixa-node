@@ -1,6 +1,6 @@
 """Builds a signed release of the node, the same way every time.
 
-    python ferramentas/montar_versao.py <source folder> <version> <release key file> <output folder>
+    python tools/build_release.py <source folder> <version> <release key file> <output folder>
 
 The source folder is a clean copy of the release tree. The result is ameixa-node-<version>.zip (fixed
 dates, order and permissions, so the same tree always gives the same files), with MANIFEST.json and
@@ -12,7 +12,7 @@ import sys
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from release import assinatura  # noqa: E402
+from release import signing as assinatura  # noqa: E402
 
 IGNORAR_PASTAS = {"__pycache__", ".git", "venv", ".venv", "node_modules"}
 DATA_FIXA = (1980, 1, 1, 0, 0, 0)

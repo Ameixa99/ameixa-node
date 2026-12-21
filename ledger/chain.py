@@ -29,12 +29,12 @@ from ledger.block import Block, MAX_TIMESTAMP_FUTURO_SEGUNDOS
 # once the clock catches up). The node builds its own blocks within the network limit
 # (MAX_TIMESTAMP_FUTURO_SEGUNDOS), so the median of block times never stops it from building.
 FUTURO_ACEITO_DE_PEERS_S = 2 * 60
-from ledger.jsonl_seguro import recuperar_cauda_truncada
+from ledger.safe_jsonl import recuperar_cauda_truncada
 from ledger.ledger import pubkey_to_address, is_valid_address_format, is_valid_address_format_legado
 from ledger.crypto_lock import CRYPTO_LOCK
-from ledger import produtores
-from ledger import arquivo_cadeia
-from ledger.peso import peso_do_bloco
+from ledger import producers as produtores
+from ledger import chain_file as arquivo_cadeia
+from ledger.weight import peso_do_bloco
 from ledger.pow_hash import memory_hard_hexdigest
 from ledger.phases import (
     MAX_SUPPLY,
@@ -88,8 +88,8 @@ def _ler_blocos_jsonl(caminho):
                 blocos.append(json.loads(linha))
     return blocos
 
-from ledger.armazem import Armazem, Blocos, ListaCadeia
-from ledger import estado_v22, regras_v2, retrato
+from ledger.store import Armazem, Blocos, ListaCadeia
+from ledger import state_v22 as estado_v22, rules_v2 as regras_v2, snapshot as retrato
 from ledger.limits import MAX_TXS_PER_BLOCK, MAX_BLOCK_BYTES, cabecalho_com_campos_conhecidos, block_within_limits, bloco_com_campos_conhecidos, tx_within_limits, tx_canonica
 from ledger.limits import assinatura_baixo_s
 
@@ -478,7 +478,7 @@ class Blockchain:
         if pos < base_arq:
             raise RuntimeError(
                 "reorganization deeper than the compressed part of the chain (height %d, compressed up to %d): "
-                "run `python3 ledger/arquivo_cadeia.py restaurar` with the node stopped, then restart it"
+                "run `python3 ledger/chain_file.py restaurar` with the node stopped, then restart it"
                 % (ponto, est_arq["base_altura"]))
         ac = arm.acum_de(arm.hash_em(ponto - 1)) if ponto > 0 else (0, 0, 0)
         tmp = self._caminho + ".tmp"

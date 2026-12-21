@@ -1,5 +1,5 @@
 // Ameixa v2 wallet in the browser: the same derivation, addresses and signatures as ledger/pq.py
-// and ledger/regras_v2.py. Built into one file (ameixa-pq.min.js) that exposes window.AmeixaPQ.
+// and ledger/rules_v2.py. Built into one file (ameixa-pq.min.js) that exposes window.AmeixaPQ.
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { slh_dsa_shake_128s } from '@noble/post-quantum/slh-dsa.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';

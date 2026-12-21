@@ -11,7 +11,7 @@ import hashlib
 from pathlib import Path
 from collections import defaultdict, deque
 
-from release import conferir as _conferir_versao
+from release import self_check as _conferir_versao
 _conferir_versao.ao_ligar()
 
 from fastapi import FastAPI, Request, Query
@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
 from starlette.responses import FileResponse
 from web.bodylimit import BodySizeLimitMiddleware
-from web.seguranca import CabecalhosDeSeguranca, csp as _csp
+from web.security import CabecalhosDeSeguranca, csp as _csp
 from ledger.limits import MAX_BODY_BYTES_DEFAULT, MAX_BODY_BYTES_BLOCK
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -30,7 +30,7 @@ from ledger.chain import Blockchain, MAX_TX_PER_BLOCK, MSG_BLOCO_ORFAO
 from ledger.block import Block
 from ledger.phases import MICRO_PER_COIN
 from ledger.mempool import Mempool
-from ledger import pq, produtores, regras_v2, retrato
+from ledger import pq, producers as produtores, rules_v2 as regras_v2, snapshot as retrato
 
 from p2p.node import P2PNode
 from network.bootstrap import bootstrap_from_peers
@@ -118,7 +118,7 @@ def get_local_height():
         return 0
 
 
-from ledger.trava_dados import adquirir as _adquirir_pasta_de_dados
+from ledger.data_lock import adquirir as _adquirir_pasta_de_dados
 _adquirir_pasta_de_dados()
 
 local_height = get_local_height()
@@ -148,7 +148,7 @@ if local_height < 5:
 ledger = Ledger()
 chain = Blockchain()
 
-from ledger.conferencia import conferir as _conferir_ledger_com_consenso
+from ledger.consistency import conferir as _conferir_ledger_com_consenso
 _conferir_ledger_com_consenso(ledger, chain)
 
 mempool = Mempool()
@@ -539,7 +539,7 @@ def api_snapshot(request: Request):
     if not check_rate_limit("/api/v1/snapshot", request.client.host):
         return JSONResponse(status_code=429, content={"error": "rate limited"})
     try:
-        from ledger import arquivo_cadeia
+        from ledger import chain_file as arquivo_cadeia
         tamanho = arquivo_cadeia.tamanho(BLOCKS_FILE)
     except OSError:
         tamanho = 0

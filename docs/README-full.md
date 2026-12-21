@@ -128,13 +128,13 @@ contradicts a checkpoint.
 
 ## Tools
 
-- `python3 ferramentas/verificar_cadeia_existente.py ledger/blocks.jsonl` — read-only check of an
+- `python3 tools/check_chain.py ledger/blocks.jsonl` — read-only check of an
   existing chain against the canonical address format and the strict block rules.
-- `python3 ferramentas/carteira.py` — command-line wallet (quantum-resistant `AMEIXA1` address, key file
+- `python3 tools/wallet_cli.py` — command-line wallet (quantum-resistant `AMEIXA1` address, key file
   encrypted with a passphrase): new, address, key, balance, upgrade of an older key, send, mine.
-- `python3 ferramentas/conferir_versao.py` — verifies a downloaded release (see `SECURITY.md`).
-- `python3 ferramentas/montar_versao.py` — builds a release the same way every time (reproducible build).
-- `python3 ferramentas/podar_historico.py` — with the node stopped, keeps only block headers below the
+- `python3 tools/verify_release.py` — verifies a downloaded release (see `SECURITY.md`).
+- `python3 tools/build_release.py` — builds a release the same way every time (reproducible build).
+- `python3 tools/prune_history.py` — with the node stopped, keeps only block headers below the
   newest checkpoint state snapshot.
 
 Addresses are either `AMEIXA` followed by exactly 40 lowercase hex characters, or quantum-resistant

@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT))
 
 import protocol
 from ledger.chain import Blockchain
-from ledger import produtores
-from ledger.peso import peso_do_bloco
+from ledger import producers as produtores
+from ledger.weight import peso_do_bloco
 
 DEFAULT_MIN_DEPTH = 100
 DEFAULT_FILE = BASE / "blocks.jsonl"
@@ -32,7 +32,7 @@ def _erro(msg):
 
 
 def melhor_chain(caminho):
-    from ledger import arquivo_cadeia
+    from ledger import chain_file as arquivo_cadeia
     with arquivo_cadeia.abrir(str(caminho), "r") as f:
         blocos = [json.loads(linha) for linha in f if linha.strip()]
 

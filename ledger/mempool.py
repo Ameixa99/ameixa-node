@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 
-from ledger import regras_v2
+from ledger import rules_v2 as regras_v2
 from ledger.limits import tx_within_limits
 
 MEMPOOL_FILE = os.path.join(os.path.dirname(__file__), "mempool.json")

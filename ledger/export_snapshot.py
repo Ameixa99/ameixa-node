@@ -37,7 +37,7 @@ def export_snapshot():
         raise RuntimeError("blocks.json missing")
 
     from ledger.chain import Blockchain
-    from ledger import arquivo_cadeia
+    from ledger import chain_file as arquivo_cadeia
     with arquivo_cadeia.abrir(BLOCKS_FILE, "r") as f:
         cadeia = [json.loads(l) for l in f if l.strip()]
     if not cadeia:

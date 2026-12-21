@@ -7,7 +7,7 @@ It includes or uses the components below, each under its own license.
 
 ### Browser wallet library (`web/static/pq/ameixa-pq.min.js`)
 
-Built from `ferramentas/pq_navegador/ameixa_pq.mjs` together with:
+Built from `tools/pq_browser/ameixa_pq.mjs` together with:
 
 | Component | Version | License | Copyright |
 |---|---|---|---|

@@ -12,7 +12,7 @@ import os
 import re
 
 import protocol
-from ledger import estado_v22, produtores
+from ledger import state_v22 as estado_v22, producers as produtores
 from ledger.muhash import MuHash3072
 
 INTERVALO = 1000
@@ -197,7 +197,7 @@ def importar(retrato, cabecalho, estado_vazio, fim_de_bloco):
 def cabecalhos_com_peso(genese, cabecalhos, r):
     """Headers as a node keeps them below its base: the weight of the whole prefix (committed by
     the snapshot as peso_total) goes on the base header, 1 on every other header."""
-    from ledger.peso import peso_do_bloco
+    from ledger.weight import peso_do_bloco
     out = [{k: v for k, v in c.items() if k != "weight"} for c in cabecalhos]
     resto = r["global"]["peso_total"] - peso_do_bloco(genese) - (len(out) - 1)
     if not out or resto < 1:

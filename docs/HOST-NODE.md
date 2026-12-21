@@ -158,7 +158,7 @@ sudo systemctl restart ameixa
 curl -X POST https://OTHER-NODE/p2p/peers -H "Content-Type: application/json" -d '{"url":"https://mynode.duckdns.org"}'
 ```
 
-- Share your node's address. Anyone can add it to `config/seeds.json` to join the network through your node.
+- Share your node's address. Anyone can add it to their `config/my-seeds.json` to join the network through your node.
 
 ## 8. Put the widget on any website
 
@@ -182,8 +182,8 @@ to see the balance of your host address. To move it to a quantum-resistant `AMEI
 command-line wallet on your own computer (not on the server):
 
 ```
-python ferramentas/carteira.py new my-wallet.json
-python ferramentas/carteira.py upgrade my-wallet.json --node https://mynode.duckdns.org
+python tools/wallet_cli.py new my-wallet.json
+python tools/wallet_cli.py upgrade my-wallet.json --node https://mynode.duckdns.org
 ```
 
 The second command asks for the old key (the producer key, typed hidden) and moves the whole balance.
@@ -195,4 +195,4 @@ your widget, there is nothing to assemble and no bonus; bring visitors to the pa
 
 - Update: `cd /home/ameixa/ameixa && sudo -u ameixa git pull && sudo systemctl restart ameixa`
 - Keep a copy of the producer key. The chain data in `ledger/` can always be downloaded again from the network.
-- To keep the disk small: `sudo systemctl stop ameixa && sudo -u ameixa ./venv/bin/python ferramentas/podar_historico.py && sudo systemctl start ameixa`.
+- To keep the disk small: `sudo systemctl stop ameixa && sudo -u ameixa ./venv/bin/python tools/prune_history.py && sudo systemctl start ameixa`.

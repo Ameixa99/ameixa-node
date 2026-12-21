@@ -17,7 +17,7 @@
   another kind of transaction.
 - **No coin is ever frozen.** Older addresses keep working. Moving them to an `AMEIXA1` address, which
   brings all the protections above, is one click in the wallet ("Upgrade wallet") or one command
-  (`ferramentas/carteira.py upgrade`).
+  (`tools/wallet_cli.py upgrade`).
 - **Keys stay with you.** The web wallet creates and keeps its key only in your own browser, separately
   for each site. The command-line wallet keeps it in a file encrypted with your passphrase. Nodes only
   ever receive signed transactions.
@@ -29,7 +29,7 @@
 - Since the v22 rules (block 1158), every block commits to the complete state of the network (balances,
   nonces, registered keys and the weight of the chain). A new node starts from a recent state that it verifies against that commitment,
   and then validates every new block in full. It does not have to replay the whole history.
-- A full node can keep only block headers below its newest verified state (`ferramentas/podar_historico.py`)
+- A full node can keep only block headers below its newest verified state (`tools/prune_history.py`)
   and still knows the exact weight of the whole chain.
 - Checkpoints of the chain are built into each release.
 
@@ -49,7 +49,7 @@ Each release is published as `ameixa-node-<version>.zip` together with `SHA256SU
 2. From a copy of this repository taken from GitHub (not from inside the zip you are checking), run,
    with Python 3.11 or newer and `cryptography` installed:
    ```
-   python ferramentas/conferir_versao.py ameixa-node-<version>.zip SHA256SUMS SHA256SUMS.sig
+   python tools/verify_release.py ameixa-node-<version>.zip SHA256SUMS SHA256SUMS.sig
    ```
 3. It must print `OK: official, unchanged release.` Compare the `Signed with key id` it prints with the
    project key id `dca5827aa6bc78bb565de88c22e23f98`. If anything differs, do not use that download.

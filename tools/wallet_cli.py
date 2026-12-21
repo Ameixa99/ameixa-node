@@ -1,15 +1,15 @@
 """Command-line wallet for keys kept outside the browser (large balances, offline backups).
 
-    python ferramentas/carteira.py new <wallet file>
+    python tools/wallet_cli.py new <wallet file>
         creates a quantum-resistant wallet (AMEIXA1 address); the file is encrypted with a passphrase
-    python ferramentas/carteira.py address <wallet file>
-    python ferramentas/carteira.py key <wallet file>
+    python tools/wallet_cli.py address <wallet file>
+    python tools/wallet_cli.py key <wallet file>
         shows the key in the same form as the web wallet ("v2-..."), to import it there if wanted
-    python ferramentas/carteira.py balance <address> [--node URL]
-    python ferramentas/carteira.py upgrade <wallet file> [--node URL]
+    python tools/wallet_cli.py balance <address> [--node URL]
+    python tools/wallet_cli.py upgrade <wallet file> [--node URL]
         moves the whole balance of an old key (typed, hidden) to the wallet's AMEIXA1 address
-    python ferramentas/carteira.py send <wallet file> <to address> <amount> [--node URL]
-    python ferramentas/carteira.py mine <wallet file> [--number N] [--wins N] [--node URL]
+    python tools/wallet_cli.py send <wallet file> <to address> <amount> [--node URL]
+    python tools/wallet_cli.py mine <wallet file> [--number N] [--wins N] [--node URL]
         mines with this computer: each try picks a number (random, or the one given with --number)
         and wins 1 AMEIXA when it is drawn; stops after --wins wins, or with Ctrl+C
 
@@ -23,10 +23,10 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from ledger import pq, regras_v2  # noqa: E402
+from ledger import pq, rules_v2 as regras_v2  # noqa: E402
 from ledger.phases import MICRO_PER_COIN, sorteio_do_seed  # noqa: E402
 from ledger.pow_hash import memory_hard_hexdigest  # noqa: E402
-from release import assinatura  # noqa: E402
+from release import signing as assinatura  # noqa: E402
 from wallet.wallet import Wallet  # noqa: E402
 
 NO_PADRAO = "http://127.0.0.1:8000"

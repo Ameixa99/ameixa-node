@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import os
 from ledger.chain import Blockchain, _escrever_arquivo_atomico
-from ledger import retrato
+from ledger import snapshot as retrato
 
 _RETRATOS = {}
 
@@ -20,7 +20,7 @@ def _apagar_base():
         os.remove(os.path.join(retrato.PASTA, "base.json"))
     except OSError:
         pass
-from ledger.peso import peso_do_bloco
+from ledger.weight import peso_do_bloco
 from ledger.limits import bloco_com_campos_conhecidos
 import ipaddress
 import time

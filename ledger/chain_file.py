@@ -10,7 +10,7 @@ original text (size and SHA-256). State changes are atomic and an interrupted
 run is completed or undone by recuperar(); nothing is deleted before a checked
 copy exists.
 
-Usage:  python3 arquivo_cadeia.py [compactar|verificar|restaurar|estado] [path to blocks.jsonl]
+Usage:  python3 chain_file.py [compactar|verificar|restaurar|estado] [path to blocks.jsonl]
 """
 
 import bisect
@@ -141,7 +141,7 @@ def _conferir_cabeca(caminho, est):
         raise ArquivoCadeiaInconsistente(
             "blocks.jsonl starts at height %s but the compressed prefix ends at %s: "
             "a compression was interrupted; restart the node (it repairs this itself) or run "
-            "`python3 ledger/arquivo_cadeia.py recuperar`" % (h, est["base_altura"]))
+            "`python3 ledger/chain_file.py recuperar`" % (h, est["base_altura"]))
 
 
 def tamanho(caminho):
@@ -493,11 +493,11 @@ def _principal(argv):
     caminho = argv[2] if len(argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "blocks.jsonl")
     if cmd in ("compactar", "restaurar", "recuperar"):
         try:
-            from ledger import trava_dados
+            from ledger import data_lock as trava_dados
         except ImportError:
             import importlib.util
             spec = importlib.util.spec_from_file_location(
-                "trava_dados", os.path.join(os.path.dirname(os.path.abspath(__file__)), "trava_dados.py"))
+                "trava_dados", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data_lock.py"))
             trava_dados = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(trava_dados)
         try:

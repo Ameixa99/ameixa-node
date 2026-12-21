@@ -153,11 +153,24 @@ class _ConexaoHTTPSSegura(HTTPSConnection):
     _new_conn = _nova_conexao_segura
 
 
-class _PoolHTTPSeguro(HTTPConnectionPool):
+class _ReusoNoPrazo:
+    """A connection reused from the pool (keep-alive) also falls under the total deadline of the
+    current call."""
+
+    def _get_conn(self, timeout=None):
+        conn = super()._get_conn(timeout)
+        sock = getattr(conn, "sock", None)
+        guarda = getattr(_LOCAL_GUARDA, "atual", None)
+        if sock is not None and guarda is not None:
+            guarda.registrar(sock)
+        return conn
+
+
+class _PoolHTTPSeguro(_ReusoNoPrazo, HTTPConnectionPool):
     ConnectionCls = _ConexaoHTTPSegura
 
 
-class _PoolHTTPSSeguro(HTTPSConnectionPool):
+class _PoolHTTPSSeguro(_ReusoNoPrazo, HTTPSConnectionPool):
     ConnectionCls = _ConexaoHTTPSSegura
 
 

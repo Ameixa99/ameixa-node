@@ -11,7 +11,7 @@ import threading
 
 
 def txid_de(tx):
-    from ledger import regras_v2
+    from ledger import rules_v2 as regras_v2
     return regras_v2.txid(tx)
 
 

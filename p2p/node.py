@@ -26,7 +26,7 @@ from ledger.crypto_lock import CRYPTO_LOCK
 from ledger.phases import get_phase_for_mined, sorteio_do_seed, MAX_SUPPLY
 from ledger.pow_hash import memory_hard_hexdigest
 from ledger.limits import tx_within_limits, tx_canonica, block_within_limits, bloco_com_campos_conhecidos, assinatura_baixo_s
-from ledger import pq, regras_v2
+from ledger import pq, rules_v2 as regras_v2
 
 _TRANSFERENCIAS = ("transfer", "transfer2")
 _VITORIAS = ("mint", "mint2")
@@ -35,8 +35,8 @@ _VITORIAS = ("mint", "mint2")
 def _dentro_dos_limites(tx):
     return regras_v2.canonica(tx) if regras_v2.eh_v2(tx) else tx_within_limits(tx)
 from ledger.block import Block
-from ledger import produtores
-from p2p.limite_transferencias import LimiteTransferencias
+from ledger import producers as produtores
+from p2p.transfer_limit import LimiteTransferencias
 MIN_PRIMEIRA_TRANSFERENCIA_MICRO = 10_000
 
 DISCO_RESERVA_TRANSFERENCIA = 2 * 1024 ** 3
@@ -223,18 +223,25 @@ SEED_NODES = ["https://ameixacoin.duckdns.org"]
 
 
 def _seeds_do_operador(caminho=None):
-    """Extra seed nodes from config/seeds.json (or AMEIXA_SEEDS_FILE)."""
+    """Extra seed nodes: config/seeds.json (shipped with the release) and config/my-seeds.json (the user's own
+    list, outside the signed release), or the file named in AMEIXA_SEEDS_FILE."""
     from network.safety import url_peer_bem_formada
-    caminho = caminho or os.environ.get("AMEIXA_SEEDS_FILE") or os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "seeds.json")
-    try:
-        with open(caminho) as f:
-            dados = json.load(f)
-    except (OSError, ValueError):
-        return []
-    if not isinstance(dados, list):
-        return []
-    return [u for u in dados if isinstance(u, str) and url_peer_bem_formada(u)][:20]
+    pasta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config")
+    arquivos = [caminho or os.environ.get("AMEIXA_SEEDS_FILE")] if (caminho or os.environ.get("AMEIXA_SEEDS_FILE")) \
+        else [os.path.join(pasta, "seeds.json"), os.path.join(pasta, "my-seeds.json")]
+    saida = []
+    for arq in arquivos:
+        try:
+            with open(arq) as f:
+                dados = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(dados, list):
+            continue
+        for u in dados:
+            if isinstance(u, str) and url_peer_bem_formada(u) and u not in saida:
+                saida.append(u)
+    return saida[:20]
 
 
 for _extra in _seeds_do_operador():

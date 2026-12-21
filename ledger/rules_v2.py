@@ -10,7 +10,7 @@ import json
 import re
 
 import protocol
-from ledger import pq, produtores
+from ledger import pq, producers as produtores
 
 TRANSFER2 = "transfer2"
 MINT2 = "mint2"

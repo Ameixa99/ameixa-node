@@ -2,8 +2,8 @@
 the strict format rules. Read-only.
 
 Usage:
-    python3 ferramentas/verificar_cadeia_existente.py ledger/blocks.jsonl
-    python3 ferramentas/verificar_cadeia_existente.py snapshot.json
+    python3 tools/check_chain.py ledger/blocks.jsonl
+    python3 tools/check_chain.py snapshot.json
 
 Reports, per height: non-canonical addresses or transaction fields, empty
 blocks, timestamps not above the median of the previous 11, and merkle roots
@@ -20,15 +20,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import hashlib
 from ledger.block import merkle_root_from_txs
 from ledger.limits import tx_canonica
-from ledger import produtores
-from ledger.produtores import regras_estritas
+from ledger import producers as produtores
+from ledger.producers import regras_estritas
 
 ENDERECO = re.compile(r"AMEIXA[0-9a-f]{40}")
 
 
 def carregar(caminho):
     try:
-        from ledger import arquivo_cadeia
+        from ledger import chain_file as arquivo_cadeia
         comprimido = arquivo_cadeia.tem_prefixo(str(caminho))
     except ImportError:
         comprimido = False
