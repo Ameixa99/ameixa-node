@@ -13,6 +13,33 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CODIGO = (".py", ".html", ".js", ".mjs", ".css", ".json", ".txt", ".md", ".sha384")
 _IGNORAR_PASTAS = {"__pycache__", ".git", "venv", ".venv", "node_modules", "data", "logs"}
 _IGNORAR_EXTRA = {assinatura.MANIFESTO, assinatura.ASSINATURA}
+# Files of releases up to 22.0.1 that later releases renamed. Nothing imports them, so a copy left behind
+# by unpacking a newer release over an older folder is harmless.
+_DE_VERSOES_ANTERIORES = frozenset((
+    "ferramentas/carteira.py",
+    "ferramentas/conferir_versao.py",
+    "ferramentas/montar_versao.py",
+    "ferramentas/podar_historico.py",
+    "ferramentas/verificar_cadeia_existente.py",
+    "ferramentas/pq_navegador/ameixa_pq.mjs",
+    "ledger/armazem.py",
+    "ledger/arquivo_cadeia.py",
+    "ledger/conferencia.py",
+    "ledger/estado_v22.py",
+    "ledger/indice_tx.py",
+    "ledger/jsonl_seguro.py",
+    "ledger/peso.py",
+    "ledger/produtores.py",
+    "ledger/regras_v2.py",
+    "ledger/retrato.py",
+    "ledger/trava_dados.py",
+    "p2p/limite_transferencias.py",
+    "release/assinatura.py",
+    "release/chaves_oficiais.py",
+    "release/conferir.py",
+    "web/seguranca.py",
+    "web/templates/_rodape.html",
+))
 
 
 def _arquivos_de_codigo(raiz):
@@ -52,7 +79,7 @@ def conferir(raiz=RAIZ, chaves=None):
         elif assinatura.sha256_arquivo(caminho) != esperado:
             problemas.append("changed file: " + nome)
     for nome in _arquivos_de_codigo(raiz):
-        if nome not in arquivos and nome not in _IGNORAR_EXTRA:
+        if nome not in arquivos and nome not in _IGNORAR_EXTRA and nome not in _DE_VERSOES_ANTERIORES:
             problemas.append("file not in the release: " + nome)
     return ("modified" if problemas else "official"), problemas
 

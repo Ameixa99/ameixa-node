@@ -104,7 +104,7 @@ def main(argv):
         print("Nothing outside the strict format: activation does not invalidate any existing block.")
         return 0
     print(f"{len(achados)} finding(s), {graves} under strict rules. Findings below the activation height "
-          "(produtores.regras_estritas) invalidate nothing.")
+          "invalidate nothing.")
     return 1 if graves else 0
 
 
