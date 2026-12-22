@@ -69,6 +69,9 @@ Before using a downloaded release, verify it: see "Verify what you download" in 
 ## Keep the node small
 With the node stopped, `python tools/prune_history.py` keeps only block headers below the newest checkpoint state snapshot. The node keeps validating everything new and still knows the exact weight of the whole chain.
 
+## Exchanges and services
+To accept, hold and send AMEIXA automatically (deposits, confirmations, fees, withdrawals), see [docs/EXCHANGES.md](docs/EXCHANGES.md).
+
 ## Problems?
 - `python` is not recognized: reinstall Python and open a new window. On Linux/macOS use `python3`.
 - Could not create the environment (Debian/Ubuntu): `sudo apt install python3-venv`, then run the command again.
