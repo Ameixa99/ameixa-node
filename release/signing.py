@@ -106,7 +106,9 @@ def gravar_seed(caminho, seed: bytes, senha: str):
     nonce = os.urandom(12)
     chave = Scrypt(salt=sal, **_SCRYPT).derive(senha.encode())
     cifrado = ChaCha20Poly1305(chave).encrypt(nonce, seed, b"ameixa-release-seed")
-    with open(caminho, "x") as f:
+    # owner-only file (the mode is ignored on Windows); O_EXCL never overwrites an existing file
+    fd = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
         json.dump({"kdf": "scrypt", "n": _SCRYPT["n"], "r": 8, "p": 1, "salt": _b64(sal),
                    "nonce": _b64(nonce), "seed": _b64(cifrado)}, f)
 

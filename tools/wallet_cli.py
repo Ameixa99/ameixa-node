@@ -13,6 +13,12 @@
         mines with this computer: each try picks a number (random, or the one given with --number)
         and wins 1 AMEIXA when it is drawn; stops after --wins wins, or with Ctrl+C
 
+Options for services that run the wallet from their own programs:
+    --json   prints the result as one line of JSON (new, address, balance, send, upgrade)
+    --yes    does not ask for confirmation (send, upgrade)
+    AMEIXA_WALLET_PASSPHRASE_FILE=<file>   reads the passphrase from the first line of that file
+             instead of asking for it (keep the file readable only by its owner)
+
 The key never leaves this computer: only signed transactions are sent to the node."""
 import getpass
 import json
@@ -61,6 +67,16 @@ def _post(no, tx):
 
 
 def _senha(confirmar=False):
+    arquivo = os.environ.get("AMEIXA_WALLET_PASSPHRASE_FILE")
+    if arquivo:
+        try:
+            with open(arquivo, encoding="utf-8") as f:
+                s = f.readline().rstrip("\r\n")
+        except OSError:
+            sys.exit("Cannot read the passphrase file.")
+        if confirmar and len(s) < 12:
+            sys.exit("Use a passphrase with at least 12 characters.")
+        return s
     s = getpass.getpass("Wallet passphrase: ")
     if confirmar:
         if len(s) < 12:
@@ -90,12 +106,15 @@ def _micro(texto):
     return int(inteiro) * MICRO_PER_COIN + int(frac.ljust(6, "0") or 0)
 
 
-def _acompanhar(no, endereco, nonce_antes):
+def _acompanhar(no, endereco, txid):
+    """Waits until this exact transaction (by its id) is in a block in the address history.
+    Returns the block height, or None if it is not there yet."""
     for _ in range(60):
         time.sleep(2)
-        if _get(no, "/api/v1/address/" + endereco).get("nonce", 0) > nonce_antes:
-            return True
-    return False
+        for e in _get(no, "/api/v1/address/%s?limit=50" % endereco).get("txs", []):
+            if regras_v2.txid(e["tx"]) == txid:
+                return e["height"]
+    return None
 
 
 def _rede(no):
@@ -113,7 +132,7 @@ def _enviar_v2(no, k, conteudo):
         tx = regras_v2.montar_resgate(k, conteudo)
     else:
         tx = regras_v2.montar(k, conteudo, dados.get("registered") is True)
-    return _post(no, tx)
+    return _post(no, tx), tx
 
 
 def _opcao(args, nome):
@@ -203,7 +222,7 @@ def minerar(no, k, numero_fixo=None, vitorias=None, saida=print):
                 if valor is not None:
                     saida("Try %d: your number %d, drawn %d." % (tentativa, numero, valor))
                 continue
-            r = _enviar_v2(no, k, valor)
+            r, _ = _enviar_v2(no, k, valor)
             if r.get("status"):
                 ganhas += 1
                 saida("Try %d: your number %d was drawn. You won 1 AMEIXA%s." % (
@@ -223,9 +242,39 @@ def minerar(no, k, numero_fixo=None, vitorias=None, saida=print):
     return ganhas
 
 
+def _relatar(no, endereco, txid, como_json):
+    if not como_json:
+        print("Sent. Transaction id: %s\nWaiting for the block..." % txid)
+    altura = _acompanhar(no, endereco, txid)
+    if altura is None:
+        _fim(como_json, "Still waiting; check the transaction id later.", txid=txid, status="pending")
+    else:
+        _fim(como_json, "Done. In block %d." % altura, txid=txid, status="in_block", height=altura)
+
+
+def _flag(args, nome):
+    if nome in args:
+        args.remove(nome)
+        return True
+    return False
+
+
+def _fim(como_json, texto, **dados):
+    print(json.dumps(dados, sort_keys=True) if como_json else texto)
+
+
+def _confirmar(sim):
+    if not sim and input("Type YES to confirm: ").strip() != "YES":
+        sys.exit("Cancelled; nothing was sent.")
+
+
 def main(argv):
     args = list(argv[1:])
+    if any(a in ("-h", "--help") for a in args):
+        print(__doc__)
+        return
     no = _no(args)
+    como_json, sim = _flag(args, "--json"), _flag(args, "--yes")
     if not args:
         sys.exit(__doc__)
     cmd = args[0]
@@ -234,16 +283,18 @@ def main(argv):
             sys.exit("The file already exists; nothing was changed.")
         seed = os.urandom(32)
         assinatura.gravar_seed(args[1], seed, _senha(True))
-        print("Wallet created: %s" % args[1])
-        print("Address: %s" % pq.ChavesV2(seed).address)
-        print("Keep a copy of the file and the passphrase in a safe place: without both the coins cannot be moved.")
+        endereco = pq.ChavesV2(seed).address
+        _fim(como_json, "Wallet created: %s\nAddress: %s\nKeep a copy of the file and the passphrase in a safe place: "
+             "without both the coins cannot be moved." % (args[1], endereco), file=args[1], address=endereco)
     elif cmd == "address" and len(args) == 2:
-        print(_abrir(args[1]).address)
+        endereco = _abrir(args[1]).address
+        _fim(como_json, endereco, address=endereco)
     elif cmd == "key" and len(args) == 2:
         print("v2-" + _abrir(args[1]).seed.hex())
     elif cmd == "balance" and len(args) == 2:
         d = _get(no, "/api/v1/address/" + args[1])
-        print("%s AMEIXA (nonce %d)" % (_moedas(d.get("balance_micro", 0)), d.get("nonce", 0)))
+        _fim(como_json, "%s AMEIXA (nonce %d)" % (_moedas(d.get("balance_micro", 0)), d.get("nonce", 0)),
+             address=args[1], balance_micro=d.get("balance_micro", 0), nonce=d.get("nonce", 0))
     elif cmd == "upgrade" and len(args) == 2:
         k = _abrir(args[1])
         _rede(no)
@@ -257,17 +308,15 @@ def main(argv):
         print("Old address %s: %s AMEIXA" % (antiga.address, _moedas(saldo)))
         if saldo < MINIMO_PARA_MOVER_MICRO:
             sys.exit("Nothing to move (less than 0.01).")
-        print("Moving everything to %s" % k.address)
-        if input("Type YES to confirm: ").strip() != "YES":
-            sys.exit("Cancelled; nothing was sent.")
+        print("Moving everything to %s" % k.address, file=sys.stderr if como_json else sys.stdout)
+        _confirmar(sim)
         msg = ("%s->%s:%d:%d" % (antiga.address, k.address, saldo, nonce)).encode()
         tx = {"type": "transfer", "src": antiga.address, "dst": k.address, "amount": saldo, "nonce": nonce,
               "pub": antiga.pub_hex(), "sig": antiga.sign(msg).hex(), "msg": msg.hex()}
         r = _post(no, tx)
         if not r.get("status"):
             sys.exit("Not accepted (%s). Nothing was lost; try again later." % (r.get("reason") or r.get("motivo") or r))
-        print("Sent. Waiting for the block...")
-        print("Done." if _acompanhar(no, antiga.address, nonce) else "Still waiting; check the balance later.")
+        _relatar(no, antiga.address, regras_v2.txid(tx), como_json)
     elif cmd == "mine" and len(args) >= 2:
         numero, vitorias = _opcao(args, "--number"), _opcao(args, "--wins")
         if len(args) != 2:
@@ -279,14 +328,12 @@ def main(argv):
         if not regras_v2.endereco_valido(para):
             sys.exit("Invalid destination address.")
         nonce = _get(no, "/api/v1/address/" + k.address).get("nonce", 0)
-        print("Sending %s AMEIXA to %s" % (_moedas(micro), para))
-        if input("Type YES to confirm: ").strip() != "YES":
-            sys.exit("Cancelled; nothing was sent.")
-        r = _enviar_v2(no, k, {"type": "transfer2", "src": k.address, "dst": para, "amount": micro, "nonce": nonce})
+        print("Sending %s AMEIXA to %s" % (_moedas(micro), para), file=sys.stderr if como_json else sys.stdout)
+        _confirmar(sim)
+        r, tx = _enviar_v2(no, k, {"type": "transfer2", "src": k.address, "dst": para, "amount": micro, "nonce": nonce})
         if not r.get("status"):
             sys.exit("Not accepted (%s). Nothing was lost." % (r.get("reason") or r.get("motivo") or r))
-        print("Sent. Waiting for the block...")
-        print("Done." if _acompanhar(no, k.address, nonce) else "Still waiting; check the balance later.")
+        _relatar(no, k.address, regras_v2.txid(tx), como_json)
     else:
         sys.exit(__doc__)
 

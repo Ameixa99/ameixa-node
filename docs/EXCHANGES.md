@@ -50,11 +50,12 @@ Response fields:
 | `balance` / `balance_micro` | Confirmed balance (AMEIXA / micro) |
 | `nonce` | Number of transactions sent from this address |
 | `tx_count` | Number of history entries |
-| `txs` | History, newest first: `{"height": <block height>, "tx": {...}}` (`limit` up to 200, use `offset` to page) |
+| `tip_height` | Height of the newest block of the node |
+| `txs` | History, newest first: `{"txid": ..., "height": <block height>, "confirmations": ..., "tx": {...}}` (`limit` up to 200, use `offset` to page) |
 
 A deposit is an entry whose `tx.type` is `transfer2` (or `transfer`, sent from an older address) with `tx.dst` equal to your address. For `transfer2`, `tx.amount` is the amount sent, in micro, **before** the transfer fee (see section 6). Entries of type `mint` or `mint2` are mining wins, not deposits.
 
-The transaction id is computed by the node's own code, which is the reference: run it from the node folder.
+Each history entry already carries its `txid`. To compute it yourself, use the node's own code, which is the reference: run it from the node folder.
 
 ```python
 import sys; sys.path.insert(0, "/path/to/ameixa-node")
@@ -63,6 +64,18 @@ txid = rules_v2.txid(tx)
 ```
 
 For `AMEIXA1` transactions (`transfer2`, `mint2`) the id covers the content fields only, without the signatures: SHA-256 of the JSON of those fields with sorted keys and compact separators (`","` and `":"`). For older transaction types it is the SHA-256 of the whole transaction JSON with sorted keys.
+
+`GET /api/v1/tx/<txid>` returns `{"txid", "height", "block_hash", "confirmations", "tx"}` for a transaction that is in a block.
+
+### Following every block
+
+Instead of polling each address, a service can read all transactions block by block:
+
+```
+GET /api/v1/transactions?from_height=<height>&blocks=100
+```
+
+It returns up to 100 blocks per call: `transactions` (each with `txid`, `height`, `block_hash`, `confirmations` and `tx`), `tip_height`, and `next_height`, the height to ask for next. Keep `next_height` and the `block_hash` of each block you have read: if a block hash changes on a later call, that block was replaced, so read again from its height.
 
 **Recommended crediting rule:** with one address per customer, credit the increase of `balance_micro` once the newest deposit has enough confirmations. This always matches what the customer can actually spend, fee included.
 
@@ -101,12 +114,25 @@ python tools/wallet_cli.py send <wallet file> <to address> <amount> [--node URL]
 ```
 
 - `<amount>` is in AMEIXA, with up to 6 decimals (for example `12.5`). The command asks for the wallet passphrase, shows the destination and amount, and asks you to type `YES`.
+- It prints the transaction id and, when the transaction is in a block, the block height. It waits for that exact transaction id, not just for the address nonce to change.
 - `--node` defaults to `http://127.0.0.1:8000`, your own node.
 - It signs locally, submits the transaction to the node and waits until it is in a block (the sender's `nonce` increases). Treat a withdrawal as final only after the same number of confirmations as a deposit, counted from the block that holds it (find it in the sending address history).
 - Each address sends one transaction at a time, in `nonce` order. To pay out to many customers, use several hot wallets, or wait for each payment to be included before the next from the same wallet.
 - Validate destination addresses before sending; the command refuses invalid ones.
 
 `python tools/wallet_cli.py balance <address> [--node URL]` prints the balance of any address.
+
+### Running the wallet from your own programs
+
+```
+AMEIXA_WALLET_PASSPHRASE_FILE=/secure/hot-1.pass \
+  python tools/wallet_cli.py send hot-1.wallet <to address> 12.5 --yes --json
+```
+
+- `--json` prints the result as one line of JSON, for example `{"height": 1234, "status": "in_block", "txid": "..."}` (`status` is `pending` if the block has not arrived yet). `new`, `address` and `balance` also accept `--json`.
+- `--yes` skips the confirmation question.
+- `AMEIXA_WALLET_PASSPHRASE_FILE` reads the passphrase from the first line of that file instead of asking for it. Keep it readable only by the account that runs the wallet.
+- Wallet files are created readable only by their owner (mode 600 on Linux and macOS).
 
 ## 8. Hot and cold storage
 
@@ -116,7 +142,15 @@ python tools/wallet_cli.py send <wallet file> <to address> <amount> [--node URL]
 
 ## 9. Request limits
 
-Your node limits requests per IP address over a 10-second window, for example `/api/v1/address` 60, `/api/v1/status` 30, `/api/v1/block` 30. Spread polling over time; an HTTP 429 reply means "try again shortly".
+Your node limits requests per IP address over a 10-second window, for example `/api/v1/address` 60, `/api/v1/status` 30, `/api/v1/block` 30, `/api/v1/transactions` 30. An HTTP 429 reply means "try again shortly".
+
+Your own systems can skip these limits: start the node with the addresses they connect from, separated by commas.
+
+```
+AMEIXA_RATE_LIMIT_EXEMPT="127.0.0.1,::1" python ameixa.py
+```
+
+Only list addresses you control; everyone else keeps the normal limits.
 
 ## 10. Useful endpoints
 
@@ -124,7 +158,9 @@ Your node limits requests per IP address over a 10-second window, for example `/
 |---|---|
 | `GET /api/v1/status` | Height, supply, phase, network id |
 | `GET /api/v1/mining_info` | Phase, `fee_bps`, genesis hash, network id |
-| `GET /api/v1/address/<address>` | Balance, nonce, history |
+| `GET /api/v1/address/<address>` | Balance, nonce, history with ids and confirmations |
+| `GET /api/v1/tx/<txid>` | Block height, block hash and confirmations of a transaction |
+| `GET /api/v1/transactions?from_height=<h>` | Every transaction from a height on, block by block |
 | `GET /api/v1/block/<height>` | Full block |
 | `GET /api/v1/blocks` | Last 50 blocks |
 | `GET /api/v1/mempool` | Transactions waiting for a block |

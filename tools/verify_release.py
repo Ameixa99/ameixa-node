@@ -47,6 +47,9 @@ def conferir_zip(caminho, chaves=None):
 
 
 def main(argv):
+    if len(argv) >= 2 and argv[1] in ("-h", "--help"):
+        print(__doc__)
+        return 0
     if len(argv) < 2:
         sys.exit(__doc__)
     ok, problemas, manifesto = conferir_zip(argv[1])

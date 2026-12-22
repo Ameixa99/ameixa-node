@@ -219,6 +219,7 @@ RATE_LIMIT = {
     "/robots.txt": (30, 10),
     "/sitemap.xml": (30, 10),
     "/api/v1/tx": (30, 10),
+    "/api/v1/transactions": (30, 10),
     "/logout": (10, 10),
     "/p2p/chain/head": (30, 10),
     "/p2p/chain/block": (120, 10),
@@ -233,8 +234,16 @@ RATE_STATE_TRIM_BATCH = 2_000
 _rate_lock = threading.Lock()
 
 
+# Addresses that skip the request limits, set by the node operator (for example a service polling its
+# own node): AMEIXA_RATE_LIMIT_EXEMPT="127.0.0.1,::1". Empty by default.
+RATE_LIMIT_EXEMPT = frozenset(
+    x.strip() for x in os.environ.get("AMEIXA_RATE_LIMIT_EXEMPT", "").split(",") if x.strip())
+
+
 def check_rate_limit(path: str, ip: str):
     if not RATE_LIMIT or not node_config.data.get("enable_rate_limit", True):
+        return True
+    if ip in RATE_LIMIT_EXEMPT:
         return True
 
     if path not in RATE_LIMIT:
@@ -520,9 +529,12 @@ def api_address(addr: str, request: Request, limit: int = ADDRESS_TXS_PADRAO, of
     limit = max(1, min(limit, ADDRESS_TXS_MAXIMO))
     offset = max(0, min(offset, 1 << 53))
     total, pagina = ledger.get_address_history_page(addr, limit, offset)
+    topo = chain.height
+    pagina = [dict(e, txid=regras_v2.txid(e["tx"]), confirmations=max(0, topo - e["height"] + 1)) for e in pagina]
 
     return {
         "address": addr,
+        "tip_height": topo,
         "balance": ledger.get_balance(addr),
         "balance_micro": ledger.get_balance_micro(addr),
         "nonce": ledger.get_nonce(addr),
@@ -701,13 +713,34 @@ def api_tx(txid: str, request: Request):
     blk = chain.get_block_by_height(altura)
     if blk is not None:
         for tx in blk.get("txs", []):
-            candidate_id = hashlib.sha256(
-                json.dumps(tx, sort_keys=True).encode()
-            ).hexdigest()
-            if candidate_id == txid:
-                return {"height": blk["height"], "block_hash": blk["hash"], "tx": tx}
+            if regras_v2.txid(tx) == txid:
+                return {"txid": txid, "height": blk["height"], "block_hash": blk["hash"],
+                        "confirmations": max(0, chain.height - blk["height"] + 1), "tx": tx}
 
     return JSONResponse(status_code=404, content={"error": "not found"})
+
+
+TRANSACTIONS_BLOCOS_MAXIMO = 100
+
+
+@app.get("/api/v1/transactions")
+def api_transactions(request: Request, from_height: int = 0, blocks: int = TRANSACTIONS_BLOCOS_MAXIMO):
+    """Every transaction in the blocks from `from_height` on (up to 100 blocks per call), with its block
+    hash and confirmations: lets a service follow deposits block by block instead of polling addresses."""
+    if not check_rate_limit("/api/v1/transactions", request.client.host):
+        return JSONResponse(status_code=429, content={"error": "rate limited"})
+    cadeia = chain.get_best_chain()
+    topo = len(cadeia) - 1
+    inicio = max(0, from_height)
+    fim = min(topo, inicio + max(1, min(blocks, TRANSACTIONS_BLOCOS_MAXIMO)) - 1)
+    itens = []
+    for h in range(inicio, fim + 1):
+        blk = cadeia[h]
+        for tx in blk.get("txs", []):
+            itens.append({"txid": regras_v2.txid(tx), "height": h, "block_hash": blk["hash"],
+                          "confirmations": topo - h + 1, "tx": tx})
+    return {"tip_height": topo, "from_height": inicio, "to_height": fim if inicio <= topo else None,
+            "next_height": fim + 1 if inicio <= topo else inicio, "transactions": itens}
 
 
 @app.get("/p2p/peers")

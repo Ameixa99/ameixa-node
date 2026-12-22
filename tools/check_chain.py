@@ -84,6 +84,9 @@ def verificar(blocos):
 
 
 def main(argv):
+    if len(argv) == 2 and argv[1] in ("-h", "--help"):
+        print(__doc__)
+        return 0
     if len(argv) != 2:
         print(__doc__)
         return 2
