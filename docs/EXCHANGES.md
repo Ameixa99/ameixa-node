@@ -54,14 +54,15 @@ Response fields:
 
 A deposit is an entry whose `tx.type` is `transfer2` (or `transfer`, sent from an older address) with `tx.dst` equal to your address. For `transfer2`, `tx.amount` is the amount sent, in micro, **before** the transfer fee (see section 6). Entries of type `mint` or `mint2` are mining wins, not deposits.
 
-The transaction id is the SHA-256 of the transaction JSON with sorted keys, exactly as Python produces it:
+The transaction id is computed by the node's own code, which is the reference: run it from the node folder.
 
 ```python
-import hashlib, json
-txid = hashlib.sha256(json.dumps(tx, sort_keys=True).encode()).hexdigest()
+import sys; sys.path.insert(0, "/path/to/ameixa-node")
+from ledger import rules_v2
+txid = rules_v2.txid(tx)
 ```
 
-`GET /api/v1/tx/<txid>` returns `{"height": ..., "block_hash": ..., "tx": {...}}` for a transaction that is in a block.
+For `AMEIXA1` transactions (`transfer2`, `mint2`) the id covers the content fields only, without the signatures: SHA-256 of the JSON of those fields with sorted keys and compact separators (`","` and `":"`). For older transaction types it is the SHA-256 of the whole transaction JSON with sorted keys.
 
 **Recommended crediting rule:** with one address per customer, credit the increase of `balance_micro` once the newest deposit has enough confirmations. This always matches what the customer can actually spend, fee included.
 
@@ -72,13 +73,13 @@ GET /api/v1/status        ->  {"height": <tip height>, ...}
 confirmations = status.height - tx_height + 1
 ```
 
-Before crediting, check that the block is still part of the chain:
+When you first see a deposit, read its block and record the block hash:
 
 ```
-GET /api/v1/block/<tx_height>   ->  compare "hash" with the "block_hash" you recorded
+GET /api/v1/block/<tx_height>   ->  "hash", and the transaction inside "txs"
 ```
 
-If the hash changed, the block was replaced; look the transaction up again with `/api/v1/tx/<txid>`.
+Before crediting, read the same height again and check that `hash` is unchanged. If it changed, the block was replaced: look for the transaction again in the address history and start counting from its new height.
 
 Wait for at least **10 confirmations** before crediting; larger amounts can wait longer. Blocks are produced as wins and transactions arrive, so the time between blocks varies.
 
@@ -101,7 +102,7 @@ python tools/wallet_cli.py send <wallet file> <to address> <amount> [--node URL]
 
 - `<amount>` is in AMEIXA, with up to 6 decimals (for example `12.5`). The command asks for the wallet passphrase, shows the destination and amount, and asks you to type `YES`.
 - `--node` defaults to `http://127.0.0.1:8000`, your own node.
-- It signs locally, submits the transaction to the node and waits until it is in a block (the sender's `nonce` increases).
+- It signs locally, submits the transaction to the node and waits until it is in a block (the sender's `nonce` increases). Treat a withdrawal as final only after the same number of confirmations as a deposit, counted from the block that holds it (find it in the sending address history).
 - Each address sends one transaction at a time, in `nonce` order. To pay out to many customers, use several hot wallets, or wait for each payment to be included before the next from the same wallet.
 - Validate destination addresses before sending; the command refuses invalid ones.
 
@@ -115,7 +116,7 @@ python tools/wallet_cli.py send <wallet file> <to address> <amount> [--node URL]
 
 ## 9. Request limits
 
-Your node limits requests per IP address over a 10-second window, for example `/api/v1/address` 60, `/api/v1/status` 30, `/api/v1/tx` 30, `/api/v1/block` 30. Spread polling over time; an HTTP 429 reply means "try again shortly".
+Your node limits requests per IP address over a 10-second window, for example `/api/v1/address` 60, `/api/v1/status` 30, `/api/v1/block` 30. Spread polling over time; an HTTP 429 reply means "try again shortly".
 
 ## 10. Useful endpoints
 
@@ -124,7 +125,6 @@ Your node limits requests per IP address over a 10-second window, for example `/
 | `GET /api/v1/status` | Height, supply, phase, network id |
 | `GET /api/v1/mining_info` | Phase, `fee_bps`, genesis hash, network id |
 | `GET /api/v1/address/<address>` | Balance, nonce, history |
-| `GET /api/v1/tx/<txid>` | Block height and hash of a transaction |
 | `GET /api/v1/block/<height>` | Full block |
 | `GET /api/v1/blocks` | Last 50 blocks |
 | `GET /api/v1/mempool` | Transactions waiting for a block |
