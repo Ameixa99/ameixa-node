@@ -324,6 +324,12 @@ function chaveV2Valida(texto) {
   return PQ !== null && texto.startsWith(PREFIXO_V2) && /^[0-9a-f]{64}$/.test(texto.slice(PREFIXO_V2.length));
 }
 
+// v2 seed saved in this browser, or null.
+function seedV2Salva() {
+  const s = PQ ? localStorage.getItem('ameixa_seed_v2') : null;
+  return s && /^[0-9a-f]{64}$/.test(s) ? s : null;
+}
+
 function chaveParaMostrar() {
   return carteiraV2 ? PREFIXO_V2 + carteiraV2.seed : seedHex;
 }
@@ -431,8 +437,8 @@ async function loadOrCreateWallet() {
     }
   }
 
-  const salvaV2 = PQ ? localStorage.getItem('ameixa_seed_v2') : null;
-  if (salvaV2 && /^[0-9a-f]{64}$/.test(salvaV2)) {
+  const salvaV2 = seedV2Salva();
+  if (salvaV2) {
     usarV2(salvaV2);
     restored = true;
   }
@@ -440,6 +446,9 @@ async function loadOrCreateWallet() {
   if (!restored) {
 
     const escolha = await perguntarCarteira();
+    // Another tab may have saved a wallet while this one waited for the answer: a new wallet never
+    // replaces a saved key.
+    if (!escolha.importar && (seedV2Salva() || localStorage.getItem('ameixa_seed'))) return loadOrCreateWallet();
     if (escolha.importar && escolha.v2) {
       usarV2(escolha.seed);
       localStorage.setItem('ameixa_seed_v2', escolha.seed);
@@ -1128,7 +1137,8 @@ document.getElementById('btnUpgrade').addEventListener('click', async () => {
     if (!ativa) return;
     const nova = !carteiraV2;
     if (nova) {
-      const seed = PQ.novaSeed();
+      // The key saved in this browser always wins: another tab may have upgraded this wallet already.
+      const seed = seedV2Salva() || PQ.novaSeed();
       localStorage.setItem('ameixa_seed_v2', seed);
       if (localStorage.getItem('ameixa_seed_v2') !== seed) throw new Error('storage');
       usarV2(seed);
