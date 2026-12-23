@@ -482,9 +482,20 @@ document.getElementById('btnShowImport').addEventListener('click', () => {
   document.getElementById('importBox').style.display = 'block';
 });
 
+const AVISO_TROCA = 'This replaces the wallet saved in this browser. Without a saved copy of its key you lose access to its coins.';
+
 document.getElementById('btnImport').addEventListener('click', async () => {
   const texto = document.getElementById('importSeed').value.trim();
-  if (chaveV2Valida(texto)) {
+  const ehV2 = chaveV2Valida(texto);
+  if (!ehV2 && !/^[0-9a-fA-F]{64}$/.test(texto.padStart(64, '0'))) {
+    alert('Invalid key. It must be a 64-character hex value.');
+    return;
+  }
+  const salvaV2 = seedV2Salva(), salvaAntiga = localStorage.getItem('ameixa_seed');
+  const mesma = ehV2 ? texto.slice(PREFIXO_V2.length) === salvaV2
+                     : !salvaV2 && (salvaAntiga || '').toLowerCase() === texto.padStart(64, '0').toLowerCase();
+  if ((salvaV2 || salvaAntiga) && !mesma && !confirm(AVISO_TROCA)) return;
+  if (ehV2) {
     usarV2(texto.slice(PREFIXO_V2.length));
     localStorage.setItem('ameixa_seed_v2', carteiraV2.seed);
   } else {
