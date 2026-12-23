@@ -38,7 +38,7 @@ LEGADO_SO_PARA_V2_A_PARTIR_DA_ALTURA = 10 ** 9
 
 # Difficulty rule: an older base of the window counts at most FOLGA_REF_BITS easier than the block,
 # the difficulty drops after a long time without wins, and every phase has the absolute floor.
-DIF_TEMPO_A_PARTIR_DA_ALTURA = 10 ** 9
+DIF_TEMPO_A_PARTIR_DA_ALTURA = 1180
 
 
 def dif_tempo(height):
