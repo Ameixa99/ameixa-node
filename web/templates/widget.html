@@ -702,7 +702,18 @@ async function mine(info, numero) {
 
   let bitsBase = info.pow_bits;
   let faseBase = info.phase;
-  const bitsDaBusca = (p = cur) => (p.window && p.phase === faseBase ? bitsBase : p.pow_bits);
+  // When the node sends ref_slack_bits and recent_bits: the bits of a win on this base are the ones the
+  // network stored for it, at most ref_slack_bits easier than now; the same rule consensus applies.
+  const bitsDaBusca = (p = cur) => {
+    if (!(p.window && p.phase === faseBase)) return p.pow_bits;
+    if (Number.isInteger(p.ref_slack_bits) && Array.isArray(p.recent_bits) && Array.isArray(p.recent)) {
+      const i = p.recent.indexOf(base);
+      const rb = i >= 0 ? p.recent_bits[i] : null;
+      if (!Array.isArray(rb) || rb[0] !== p.phase || !(rb[1] < p.pow_bits)) return p.pow_bits;
+      return Math.max(rb[1], p.pow_bits - p.ref_slack_bits);
+    }
+    return bitsBase;
+  };
   let target = 1n << BigInt(256 - bitsDaBusca());
   let ultimaChecagem = Date.now();
 

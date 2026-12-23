@@ -481,6 +481,11 @@ def mining_info(request: Request):
         "network": protocol.NETWORK_ID,
         "genesis_hash": chain.genesis,
     }
+    janela_bits = chain.bits_da_janela() if janela else None
+    if janela_bits is not None and len(janela_bits[1]) == len(recentes):
+        # bits of each base of the window (same order as `recent`) and the largest slack of an older
+        # base below `pow_bits`
+        payload["ref_slack_bits"], payload["recent_bits"] = janela_bits
     proxima = tip["height"] + 1
     if produtores.v22(proxima):
         payload["v22"] = True

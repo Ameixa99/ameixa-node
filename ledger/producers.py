@@ -36,6 +36,15 @@ SO_V2_RECEBE_VITORIA_A_PARTIR_DA_ALTURA = 10 ** 9
 LEGADO_SO_PARA_V2_A_PARTIR_DA_ALTURA = 10 ** 9
 
 
+# Difficulty rule: an older base of the window counts at most FOLGA_REF_BITS easier than the block,
+# the difficulty drops after a long time without wins, and every phase has the absolute floor.
+DIF_TEMPO_A_PARTIR_DA_ALTURA = 10 ** 9
+
+
+def dif_tempo(height):
+    return height >= DIF_TEMPO_A_PARTIR_DA_ALTURA
+
+
 def v22(height):
     return height >= V22_A_PARTIR_DA_ALTURA
 

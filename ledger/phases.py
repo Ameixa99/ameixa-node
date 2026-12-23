@@ -159,30 +159,55 @@ AJUSTE_S = 600
 VIRADA_MB = {2: -263, 3: -322, 4: -263, 5: -152, 6: -322, 7: -5000}
 
 
-def limites_mb(phase: dict):
+def limites_mb(phase: dict, nova: bool = False):
+    """Limits of the phase difficulty (thousandths of a bit). With the difficulty rule of
+    producers.dif_tempo (`nova`) the floor of every phase is BITS_MINIMO_ABSOLUTO, so a phase change
+    corrected by the draw never starts above what the correction asks for."""
     base = phase["pow_bits"]
-    return (max(BITS_MINIMO_ABSOLUTO, base - AJUSTE_MAX_ABAIXO_BITS) * 1000,
-            (base + AJUSTE_MAX_ACIMA_BITS) * 1000)
+    lo = BITS_MINIMO_ABSOLUTO if nova else max(BITS_MINIMO_ABSOLUTO, base - AJUSTE_MAX_ABAIXO_BITS)
+    return lo * 1000, (base + AJUSTE_MAX_ACIMA_BITS) * 1000
 
 
-def _dentro(phase: dict, mb: int) -> int:
-    lo, hi = limites_mb(phase)
+def _dentro(phase: dict, mb: int, nova: bool = False) -> int:
+    lo, hi = limites_mb(phase, nova)
     return max(lo, min(hi, mb))
 
 
-def dif_inicial_mb(phase: dict, recent_win_gaps: list, anterior_mb) -> int:
+def dif_inicial_mb(phase: dict, recent_win_gaps: list, anterior_mb, nova: bool = False) -> int:
     """First value of a phase: the previous phase's value corrected by the draw (phase change with v22
     in force) or, at activation, the value the v2 rule gave at that moment."""
     if anterior_mb is not None and phase["phase"] in VIRADA_MB:
-        return _dentro(phase, anterior_mb + VIRADA_MB[phase["phase"]])
-    return _dentro(phase, effective_pow_bits_v2(phase, recent_win_gaps) * 1000)
+        return _dentro(phase, anterior_mb + VIRADA_MB[phase["phase"]], nova)
+    return _dentro(phase, effective_pow_bits_v2(phase, recent_win_gaps) * 1000, nova)
 
 
-def ajustar_mb(phase: dict, mb: int, intervalo: int) -> int:
+def ajustar_mb(phase: dict, mb: int, intervalo: int, nova: bool = False) -> int:
     """Value after a win that came `intervalo` seconds after the previous one."""
     passo = 1000 * (ALVO_REDE_S - intervalo)
     d = (2 * passo + AJUSTE_S) // (2 * AJUSTE_S)    # rounded to the nearest integer, same for any sign
-    return _dentro(phase, mb + d)
+    return _dentro(phase, mb + d, nova)
+
+
+# Difficulty rule of producers.dif_tempo:
+# 1) a win on an older base of the reference window counts at most FOLGA_REF_BITS easier than the
+#    difficulty of the block it enters;
+# 2) after QUEDA_ESPERA_S without any win, the required difficulty drops 1 bit every QUEDA_S_POR_BIT
+#    (by block time, down to the floor); the stored value does not change, the next win adjusts it by
+#    the real interval as always.
+FOLGA_REF_BITS = 2
+QUEDA_ESPERA_S = 30 * 60
+QUEDA_S_POR_BIT = 15 * 60
+
+
+def queda_mb(parado_s: int) -> int:
+    """How much the required difficulty drops (thousandths of a bit) after `parado_s` seconds without a win."""
+    if parado_s <= QUEDA_ESPERA_S:
+        return 0
+    return (parado_s - QUEDA_ESPERA_S) * 1000 // QUEDA_S_POR_BIT
+
+
+def bits_com_queda(mb: int, parado_s: int) -> int:
+    return max(BITS_MINIMO_ABSOLUTO, (mb - queda_mb(parado_s)) // 1000)
 
 
 def effective_pow_bits(phase: dict, recent_win_gaps: list, v2: bool = False) -> int:

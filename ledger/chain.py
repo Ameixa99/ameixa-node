@@ -46,6 +46,8 @@ from ledger.phases import (
     RETARGET_WINDOW,
     dif_inicial_mb,
     ajustar_mb,
+    bits_com_queda,
+    FOLGA_REF_BITS,
     ALVO_REDE_S,
 )
 
@@ -832,7 +834,7 @@ class Blockchain:
         reciclada = (state["total_emitted"] >= MAX_SUPPLY and state["recycled_available"] > 0
                      and not produtores.reciclagem_imediata(tip["height"] + 1))
         v2 = produtores.regras_v2(tip["height"] + 1)
-        bits = (self._bits_exigidos(state, phase, tip["height"] + 1) if v2
+        bits = (self._bits_exigidos(state, phase, tip["height"] + 1, time.time()) if v2
                 else effective_pow_bits(phase, gaps, v2=False))
         return tip, phase, bits, reciclada
 
@@ -843,9 +845,18 @@ class Blockchain:
         prox = tip["height"] + 1
         reciclada = (state["total_emitted"] >= MAX_SUPPLY and state["recycled_available"] > 0
                      and not produtores.reciclagem_imediata(prox))
-        bits = (self._bits_exigidos(state, phase, prox) if produtores.regras_v2(prox)
+        bits = (self._bits_exigidos(state, phase, prox, time.time()) if produtores.regras_v2(prox)
                 else effective_pow_bits(phase, gaps, v2=False))
         return (tip, phase, bits, reciclada, produtores.usa_janela_ref(prox), tuple(state["recent"]))
+
+    def bits_da_janela(self):
+        """(slack in bits, [(phase, bits)] of each hash of the window, in the same order) when the
+        difficulty rule of producers.dif_tempo applies to the next block, otherwise None: with it a
+        miner computes, as consensus does, the bits of a win on any base of the window."""
+        tip, state = self.estado_atual()
+        if not produtores.dif_tempo(tip["height"] + 1):
+            return None
+        return FOLGA_REF_BITS, [list(x) for x in state["recent_bits"]]
 
     def vagas_ate_virada(self):
         """Wins left in the current phase before the next one starts."""
@@ -865,7 +876,7 @@ class Blockchain:
         tip, state = self.estado_atual()
         phase = get_phase_for_mined(state["total_mined"])
         prox = tip["height"] + 1
-        bits = (self._bits_exigidos(state, phase, prox) if produtores.regras_v2(prox)
+        bits = (self._bits_exigidos(state, phase, prox, time.time()) if produtores.regras_v2(prox)
                 else effective_pow_bits(phase, state["win_gaps_by_phase"][phase["phase"]], v2=False))
         return tip["hash"], phase, bits, state["last_mint_ts"].get(dst, 0)
 
@@ -873,7 +884,7 @@ class Blockchain:
         tip, state = self.estado_atual()
         phase = get_phase_for_mined(state["total_mined"])
         prox = tip["height"] + 1
-        bits = (self._bits_exigidos(state, phase, prox) if produtores.regras_v2(prox)
+        bits = (self._bits_exigidos(state, phase, prox, time.time()) if produtores.regras_v2(prox)
                 else effective_pow_bits(phase, state["win_gaps_by_phase"][phase["phase"]], v2=False))
         return (tip["hash"], tuple(state["recent"]), produtores.usa_janela_ref(prox), phase, bits,
                 state["last_mint_ts"].get(dst, 0), dict(state["seeds_recentes"]))
@@ -947,39 +958,57 @@ class Blockchain:
         }
 
     @staticmethod
-    def _bits_da_base(state, ref, phase, bits_do_bloco):
-        """Bits required for a win that uses `ref` as its base."""
+    def _bits_da_base(state, ref, phase, bits_do_bloco, altura=None):
+        """Bits required for a win that uses `ref` as its base: the easier of the block's and those in
+        force when `ref` was the tip (same phase only). With the difficulty rule of
+        producers.dif_tempo, at most FOLGA_REF_BITS easier than the block."""
         try:
             i = state["recent"].index(ref)
             fase_ref, bits_ref = state["recent_bits"][i]
         except (ValueError, IndexError):
             return bits_do_bloco
         if fase_ref == phase["phase"] and bits_ref < bits_do_bloco:
+            if altura is not None and produtores.dif_tempo(altura):
+                return max(bits_ref, bits_do_bloco - FOLGA_REF_BITS)
             return bits_ref
         return bits_do_bloco
 
     @staticmethod
-    def _dif_mb(state, phase):
+    def _dif_mb(state, phase, altura=None):
         """v22: difficulty in force for the phase (thousandths of a bit), also before its first win."""
         dif = state["dif_mb_by_phase"]
         mb = dif.get(phase["phase"])
         if mb is None:
-            mb = dif_inicial_mb(phase, state["win_gaps_by_phase"][phase["phase"]], dif.get(phase["phase"] - 1))
+            mb = dif_inicial_mb(phase, state["win_gaps_by_phase"][phase["phase"]], dif.get(phase["phase"] - 1),
+                                altura is not None and produtores.dif_tempo(altura))
         return mb
 
+    @staticmethod
+    def _ultima_vitoria_ts(state):
+        vistos = [t for t in state["last_win_ts_by_phase"].values() if t is not None]
+        return max(vistos) if vistos else None
+
     @classmethod
-    def _bits_exigidos(cls, state, phase, altura):
-        """Difficulty bits of a win in a block at that height, from the state of the previous block."""
+    def _bits_exigidos(cls, state, phase, altura, ts=None):
+        """Difficulty bits of a win in a block at that height, from the state of the previous block. With
+        the difficulty rule of producers.dif_tempo and the block time `ts`, the time without wins
+        lowers it (phases.bits_com_queda)."""
         if produtores.v22(altura):
-            return cls._dif_mb(state, phase) // 1000
+            mb = cls._dif_mb(state, phase, altura)
+            if ts is not None and produtores.dif_tempo(altura):
+                ultima = cls._ultima_vitoria_ts(state)
+                if ultima is not None:
+                    return bits_com_queda(mb, int(ts) - ultima)
+            return mb // 1000
         return effective_pow_bits(phase, state["win_gaps_by_phase"][phase["phase"]], v2=True)
 
     def bits_da_vitoria(self, ref, fase, bits_atuais):
         """Bits a win must meet, exactly as consensus will check them."""
-        if ref is None or not produtores.usa_janela_ref(self.estado_atual()[0]["height"] + 1):
+        prox = self.estado_atual()[0]["height"] + 1
+        if ref is None or not produtores.usa_janela_ref(prox):
             return bits_atuais
         _tip, state = self.estado_atual()
-        return self._bits_da_base(state, ref, fase, bits_atuais)
+        return self._bits_da_base(state, ref, fase, bits_atuais, prox)
 
     @staticmethod
     def _fim_de_bloco(state, block_hash, height):
@@ -1230,7 +1259,7 @@ class Blockchain:
             ref = state.get("_ref_bloco")
             if ref is None or ref[0] != altura_bloco:
                 _f = get_phase_for_mined(state["total_mined"])
-                ref = (altura_bloco, _f, self._bits_exigidos(state, _f, altura_bloco))
+                ref = (altura_bloco, _f, self._bits_exigidos(state, _f, altura_bloco, block_ts))
                 state["_ref_bloco"] = ref
             _, ref_fase, ref_bits = ref
 
@@ -1358,7 +1387,7 @@ class Blockchain:
             gaps_so_far = win_gaps_by_phase[phase["phase"]]
             effective_bits = ref_bits if v2 else effective_pow_bits(phase, gaps_so_far)
             if v2 and usa_ref and ref is not None:
-                effective_bits = self._bits_da_base(state, ref, phase, effective_bits)
+                effective_bits = self._bits_da_base(state, ref, phase, effective_bits, altura_bloco)
 
             seed_int = int(seed, 16)
             if seed_int >= (1 << (256 - effective_bits)):
@@ -1390,9 +1419,10 @@ class Blockchain:
 
             last_ts_phase = last_win_ts_by_phase[phase["phase"]]
             if produtores.v22(altura_bloco):
-                _mb = self._dif_mb(state, phase)
+                _mb = self._dif_mb(state, phase, altura_bloco)
                 _intervalo = ALVO_REDE_S if last_ts_phase is None else max(0, block_ts - last_ts_phase)
-                state["dif_mb_by_phase"][phase["phase"]] = ajustar_mb(phase, _mb, _intervalo)
+                state["dif_mb_by_phase"][phase["phase"]] = ajustar_mb(phase, _mb, _intervalo,
+                                                                      produtores.dif_tempo(altura_bloco))
             if last_ts_phase is not None:
                 _gaps = win_gaps_by_phase[phase["phase"]]
                 _gaps.append(max(0 if v2 else 1, block_ts - last_ts_phase))
