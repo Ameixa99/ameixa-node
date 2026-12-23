@@ -52,6 +52,7 @@ python tools/wallet_cli.py upgrade my-wallet.json
 python tools/wallet_cli.py send my-wallet.json <address> <amount>
 python tools/wallet_cli.py mine my-wallet.json
 ```
+A wallet kept on a computer that never connects can still pay: `prepare` on a connected computer, `sign` on the offline one, `broadcast` on the connected one (see "Hot and cold storage" in `docs/EXCHANGES.md`).
 `mine` mines with this computer to the wallet's address: each try picks a number and wins 1 AMEIXA when that number is drawn. Stop it with **Ctrl+C**, or give `--wins 5` to stop after 5 wins and `--number 7` to always choose the same number. Run `python tools/wallet_cli.py` to see every command.
 
 ## Finding other nodes

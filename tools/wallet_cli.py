@@ -9,13 +9,20 @@
     python tools/wallet_cli.py upgrade <wallet file> [--node URL]
         moves the whole balance of an old key (typed, hidden) to the wallet's AMEIXA1 address
     python tools/wallet_cli.py send <wallet file> <to address> <amount> [--node URL]
+    python tools/wallet_cli.py prepare <from address> <to address> <amount> <request file> [--node URL]
+    python tools/wallet_cli.py sign <wallet file> <request file> <signed file>
+    python tools/wallet_cli.py broadcast <signed file> [--node URL]
+        a payment from a wallet kept on a computer that never connects: `prepare` (online, no key)
+        writes what the payment needs to know from the network, `sign` (offline) signs it,
+        `broadcast` (online, no key) sends the signed transaction and waits for its block
     python tools/wallet_cli.py mine <wallet file> [--number N] [--wins N] [--node URL]
         mines with this computer: each try picks a number (random, or the one given with --number)
         and wins 1 AMEIXA when it is drawn; stops after --wins wins, or with Ctrl+C
 
 Options for services that run the wallet from their own programs:
-    --json   prints the result as one line of JSON (new, address, balance, send, upgrade)
-    --yes    does not ask for confirmation (send, upgrade)
+    --json   prints the result as one line of JSON (new, address, balance, send, upgrade, prepare,
+             sign, broadcast)
+    --yes    does not ask for confirmation (send, upgrade, sign)
              with --json, errors are also one line of JSON: {"error": <code>, "message": <text>}
              exit codes: 0 done, 1 error, 2 usage, 3 refused by the node, 4 node unreachable
     AMEIXA_WALLET_PASSPHRASE_FILE=<file>   reads the passphrase from the first line of that file
@@ -33,6 +40,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import protocol  # noqa: E402
 from ledger import pq, rules_v2 as regras_v2  # noqa: E402
 from ledger.phases import MICRO_PER_COIN, sorteio_do_seed  # noqa: E402
 from ledger.pow_hash import memory_hard_hexdigest  # noqa: E402
@@ -154,6 +162,29 @@ def _enviar_v2(no, k, conteudo):
     else:
         tx = regras_v2.montar(k, conteudo, dados.get("registered") is True)
     return _post(no, tx), tx
+
+
+PEDIDO_TIPO = "ameixa-payment-request"
+ASSINADA_TIPO = "ameixa-signed-transaction"
+
+
+def _ler_json(caminho, tipo):
+    try:
+        with open(caminho) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        _erro("bad_file", "Cannot read %s." % caminho)
+    if not isinstance(d, dict) or d.get("kind") != tipo:
+        _erro("bad_file", "%s is not a %s file." % (caminho, tipo))
+    return d
+
+
+def _gravar_json(caminho, dados):
+    if os.path.exists(caminho):
+        _erro("file_exists", "The file already exists; nothing was changed.")
+    with open(caminho, "x") as f:
+        json.dump(dados, f, indent=1, sort_keys=True)
+        f.write("\n")
 
 
 def _opcao(args, nome):
@@ -343,6 +374,57 @@ def main(argv):
         if len(args) != 2:
             _erro("usage", __doc__, saida=2)
         minerar(no, _abrir(args[1]), numero, vitorias)
+    elif cmd == "prepare" and len(args) == 5:
+        de, para, micro = args[1], args[2], _micro(args[3])
+        if not pq.is_v2_address(de):
+            _erro("invalid_address", "The sending address must be an AMEIXA1 address.")
+        if not regras_v2.endereco_valido(para) or para == de:
+            _erro("invalid_address", "Invalid destination address.")
+        info = _rede(no)
+        if info.get("network") != protocol.NETWORK_ID or info.get("genesis_hash") != protocol.GENESIS_HASH:
+            _erro("wrong_network", "That node is on another network.")
+        d = _get(no, "/api/v1/address/" + de)
+        pedido = {"kind": PEDIDO_TIPO, "network": protocol.NETWORK_ID, "genesis_hash": protocol.GENESIS_HASH,
+                  "tx": {"type": "transfer2", "src": de, "dst": para, "amount": micro, "nonce": d.get("nonce", 0)},
+                  "registered": d.get("registered") is True, "rescue": info.get("daily_off") is True}
+        _gravar_json(args[4], pedido)
+        _fim(como_json, "Request written to %s: %s AMEIXA from %s to %s (nonce %d). Take it to the offline computer "
+             "and run sign." % (args[4], _moedas(micro), de, para, pedido["tx"]["nonce"]),
+             file=args[4], src=de, dst=para, amount_micro=micro, nonce=pedido["tx"]["nonce"])
+    elif cmd == "sign" and len(args) == 4:
+        pedido = _ler_json(args[2], PEDIDO_TIPO)
+        if pedido.get("network") != protocol.NETWORK_ID or pedido.get("genesis_hash") != protocol.GENESIS_HASH:
+            _erro("wrong_network", "The request is for another network.")
+        tx = pedido.get("tx")
+        if not (isinstance(tx, dict) and set(tx) == {"type", "src", "dst", "amount", "nonce"} and tx["type"] == "transfer2"
+                and regras_v2.endereco_valido(tx["dst"]) and isinstance(tx["amount"], int)
+                and not isinstance(tx["amount"], bool) and tx["amount"] > 0
+                and isinstance(tx["nonce"], int) and not isinstance(tx["nonce"], bool) and tx["nonce"] >= 0):
+            _erro("bad_file", "The request is not a valid payment.")
+        k = _abrir(args[1])
+        if tx["src"] != k.address:
+            _erro("wrong_wallet", "The request is for %s, not for this wallet (%s)." % (tx["src"], k.address))
+        print("Signing %s AMEIXA to %s" % (_moedas(tx["amount"]), tx["dst"]), file=sys.stderr if como_json else sys.stdout)
+        _confirmar(sim)
+        if pedido.get("rescue") is True:
+            assinada = regras_v2.montar_resgate(k, dict(tx))
+        else:
+            assinada = regras_v2.montar(k, dict(tx), pedido.get("registered") is True)
+        if not regras_v2.canonica(assinada):
+            _erro("bad_file", "The request is not a valid payment.")
+        txid = regras_v2.txid(assinada)
+        _gravar_json(args[3], {"kind": ASSINADA_TIPO, "network": protocol.NETWORK_ID, "txid": txid, "tx": assinada})
+        _fim(como_json, "Signed transaction written to %s (transaction id %s). Take it to the online computer and "
+             "run broadcast." % (args[3], txid), file=args[3], txid=txid)
+    elif cmd == "broadcast" and len(args) == 2:
+        d = _ler_json(args[1], ASSINADA_TIPO)
+        tx = d.get("tx")
+        if d.get("network") != protocol.NETWORK_ID or not regras_v2.eh_v2(tx) or not regras_v2.canonica(tx):
+            _erro("bad_file", "The file does not hold a valid signed transaction.")
+        r = _post(no, tx)
+        if not r.get("status"):
+            _recusada(r, "Not accepted (%s). Nothing was lost.")
+        _relatar(no, regras_v2.dono(tx), regras_v2.txid(tx), como_json)
     elif cmd == "send" and len(args) == 4:
         k = _abrir(args[1])
         para, micro = args[2], _micro(args[3])

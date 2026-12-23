@@ -138,14 +138,14 @@ AMEIXA_WALLET_PASSPHRASE_FILE=/secure/hot-1.pass \
   python tools/wallet_cli.py send hot-1.wallet <to address> 12.5 --yes --json
 ```
 
-- `--json` prints the result as one line of JSON, for example `{"height": 1234, "status": "in_block", "txid": "..."}` (`status` is `pending` if the block has not arrived yet). `new`, `address` and `balance` also accept `--json`.
+- `--json` prints the result as one line of JSON, for example `{"height": 1234, "status": "in_block", "txid": "..."}` (`status` is `pending` if the block has not arrived yet). `new`, `address`, `balance`, `prepare`, `sign` and `broadcast` also accept `--json`.
 - `--yes` skips the confirmation question.
 - With `--json`, errors are also one line of JSON on standard output, for example `{"error": "rejected", "message": "...", "reason": "..."}`, and the exit code tells the outcome:
 
   | Exit code | Meaning | `error` values |
   |---|---|---|
   | 0 | Done (`status` `in_block` or `pending`) | |
-  | 1 | Wallet or input problem; nothing was sent | `wrong_passphrase`, `wallet_not_found`, `passphrase_file`, `short_passphrase`, `passphrase_mismatch`, `file_exists`, `invalid_address`, `invalid_amount`, `invalid_number`, `number_out_of_range`, `invalid_old_key`, `nothing_to_move`, `v2_not_active`, `cancelled` |
+  | 1 | Wallet or input problem; nothing was sent | `wrong_passphrase`, `wallet_not_found`, `passphrase_file`, `short_passphrase`, `passphrase_mismatch`, `file_exists`, `invalid_address`, `invalid_amount`, `invalid_number`, `number_out_of_range`, `invalid_old_key`, `nothing_to_move`, `v2_not_active`, `cancelled`, `bad_file`, `wrong_wallet`, `wrong_network` |
   | 2 | Unknown command or wrong arguments | `usage` |
   | 3 | The node refused the transaction; nothing was lost (`reason` says why) | `rejected` |
   | 4 | The node could not be reached or gave an unreadable answer; check the address history before sending again | `node_unreachable` |
@@ -155,7 +155,15 @@ AMEIXA_WALLET_PASSPHRASE_FILE=/secure/hot-1.pass \
 ## 8. Hot and cold storage
 
 - Keep only what is needed for withdrawals in hot wallets on the node machine.
-- Keep the rest in a wallet file created and kept on an offline machine, with the passphrase stored separately.
+- Keep the rest in a wallet file created and kept on an offline machine, with the passphrase stored separately. The offline machine never needs a network connection, also to pay from it:
+
+  ```
+  online:   python tools/wallet_cli.py prepare <cold address> <to address> <amount> request.json
+  offline:  python tools/wallet_cli.py sign cold.wallet request.json signed.json
+  online:   python tools/wallet_cli.py broadcast signed.json
+  ```
+
+  `prepare` uses no key: it reads the address nonce and the network settings from your node. `sign` checks that the request is for this network and this wallet, shows the destination and amount, and writes the signed transaction; the key never leaves the offline machine. `broadcast` sends it and waits for its block, like `send`. Sending the same signed file twice never pays twice. Prepare and sign one payment at a time per cold address, and prepare the next one after the previous is in a block.
 - Back up every wallet file. A lost file or passphrase cannot be recovered by anyone.
 
 ## 9. Request limits
