@@ -95,7 +95,7 @@ def canonica(tx) -> bool:
             if not _int(tx["amount"], 1) or not _int(tx["nonce"], 0):
                 return False
         else:
-            if auth not in (_DIA, _DIA | _REGISTRO):
+            if auth not in (_DIA, _DIA | _REGISTRO, _RESGATE):
                 return False
             if not pq.is_v2_address(tx["dst"]):
                 return False
@@ -138,6 +138,10 @@ def autorizar(tx, registro, altura):
     ctx = contexto(tx["type"])
     msg = nucleo(tx)
     if _RESGATE <= set(tx):
+        # A win signed by the rescue key only while daily signatures are switched off: otherwise the
+        # daily path is the only one for wins, so the switch never stops issuance.
+        if tx["type"] == MINT2 and not produtores.ml_dsa_desligado(altura):
+            raise RuntimeError("wins use the daily signatures while they are on")
         slh_pub = pq.b64d(tx["slh_pub"], pq.SLH_PUB_BYTES)
         hd = bytes.fromhex(tx["h_daily"])
         if registro is not None and pq.h_daily(registro[0], registro[1]) != hd:

@@ -11,7 +11,7 @@ The network is run by the nodes of its users. It does not depend on any website 
 
 ## Start your node (one command)
 
-1. Download this repository: click the green **Code** button > **Download ZIP**, then extract it. If you use git: `git clone https://github.com/Ameixa99/ameixa-node.git`.
+1. Download the latest release: open https://github.com/Ameixa99/ameixa-node/releases/latest and download `ameixa-node-<version>.zip`, then extract it. This is the signed release; to verify it before use, download `SHA256SUMS` and `SHA256SUMS.sig` from the same page and see "Verify what you download" in `SECURITY.md`. If you use git: `git clone https://github.com/Ameixa99/ameixa-node.git`.
 2. Open a terminal inside the extracted folder (the one that contains `ameixa.py` and `README.md`). On Windows: in File Explorer click the address bar, type `powershell` and press Enter.
 3. Run:
 
@@ -62,12 +62,15 @@ To add other nodes, create the file `config/my-seeds.json` with their addresses,
 ## Update
 A new installation needs only the latest release; older versions are not needed.
 
-If you already run a node: download the repository again (or run `git pull`), extract it over your node folder so your chain and wallet data stay in place, and run the same command. Keep your node on the latest version so it follows the network.
+If you already run a node: download the latest release zip (or run `git pull`), extract it over your node folder so your chain and wallet data stay in place, and run the same command. Keep your node on the latest version so it follows the network.
 
 Before using a downloaded release, verify it: see "Verify what you download" in `SECURITY.md`.
 
 ## Keep the node small
 With the node stopped, `python tools/prune_history.py` keeps only block headers below the newest checkpoint state snapshot. The node keeps validating everything new and still knows the exact weight of the whole chain.
+
+## Run the tests
+After the first start (which prepares the `venv` folder), run `venv/bin/python tests/run.py` (Windows: `venv\Scripts\python tests\run.py`). It checks the signatures against the official NIST and BIP-350 vectors, the transaction rules and the chain rules, in a temporary copy of the folder, so your node data is not touched.
 
 ## Exchanges and services
 To accept, hold and send AMEIXA automatically (deposits, confirmations, fees, withdrawals), see [docs/EXCHANGES.md](docs/EXCHANGES.md).

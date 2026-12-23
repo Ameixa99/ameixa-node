@@ -16,16 +16,20 @@
 Options for services that run the wallet from their own programs:
     --json   prints the result as one line of JSON (new, address, balance, send, upgrade)
     --yes    does not ask for confirmation (send, upgrade)
+             with --json, errors are also one line of JSON: {"error": <code>, "message": <text>}
+             exit codes: 0 done, 1 error, 2 usage, 3 refused by the node, 4 node unreachable
     AMEIXA_WALLET_PASSPHRASE_FILE=<file>   reads the passphrase from the first line of that file
              instead of asking for it (keep the file readable only by its owner)
 
 The key never leaves this computer: only signed transactions are sent to the node."""
 import getpass
+import http.client
 import json
 import os
 import random
 import sys
 import time
+import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -37,6 +41,23 @@ from wallet.wallet import Wallet  # noqa: E402
 
 NO_PADRAO = "http://127.0.0.1:8000"
 MINIMO_PARA_MOVER_MICRO = 10000
+
+
+class ErroCarteira(SystemExit):
+    """A stop with a known reason: a short code for programs, a sentence for people."""
+
+    def __init__(self, codigo, texto, saida=1, **dados):
+        super().__init__(texto)
+        self.codigo, self.texto, self.saida, self.dados = codigo, texto, saida, dados
+
+
+def _erro(codigo, texto, saida=1, **dados):
+    raise ErroCarteira(codigo, texto, saida, **dados)
+
+
+def _recusada(r, modelo):
+    motivo = r.get("reason") or r.get("motivo") or r
+    _erro("rejected", modelo % motivo, 3, reason=str(motivo))
 
 
 def _no(args):
@@ -73,16 +94,16 @@ def _senha(confirmar=False):
             with open(arquivo, encoding="utf-8") as f:
                 s = f.readline().rstrip("\r\n")
         except OSError:
-            sys.exit("Cannot read the passphrase file.")
+            _erro("passphrase_file", "Cannot read the passphrase file.")
         if confirmar and len(s) < 12:
-            sys.exit("Use a passphrase with at least 12 characters.")
+            _erro("short_passphrase", "Use a passphrase with at least 12 characters.")
         return s
     s = getpass.getpass("Wallet passphrase: ")
     if confirmar:
         if len(s) < 12:
-            sys.exit("Use a passphrase with at least 12 characters.")
+            _erro("short_passphrase", "Use a passphrase with at least 12 characters.")
         if getpass.getpass("Passphrase again: ") != s:
-            sys.exit("The passphrases do not match.")
+            _erro("passphrase_mismatch", "The passphrases do not match.")
     return s
 
 
@@ -90,9 +111,9 @@ def _abrir(arquivo):
     try:
         return pq.ChavesV2(assinatura.ler_seed(arquivo, _senha()))
     except FileNotFoundError:
-        sys.exit("Wallet file not found.")
+        _erro("wallet_not_found", "Wallet file not found.")
     except Exception:
-        sys.exit("Wrong passphrase or damaged wallet file.")
+        _erro("wrong_passphrase", "Wrong passphrase or damaged wallet file.")
 
 
 def _moedas(micro):
@@ -102,7 +123,7 @@ def _moedas(micro):
 def _micro(texto):
     inteiro, _, frac = texto.strip().partition(".")
     if not inteiro.isdigit() or (frac and (not frac.isdigit() or len(frac) > 6)):
-        sys.exit("Invalid amount.")
+        _erro("invalid_amount", "Invalid amount.")
     return int(inteiro) * MICRO_PER_COIN + int(frac.ljust(6, "0") or 0)
 
 
@@ -120,7 +141,7 @@ def _acompanhar(no, endereco, txid):
 def _rede(no):
     info = _get(no, "/api/v1/mining_info")
     if info.get("v22") is not True:
-        sys.exit("The network does not accept AMEIXA1 addresses yet.")
+        _erro("v2_not_active", "The network does not accept AMEIXA1 addresses yet.")
     return info
 
 
@@ -141,7 +162,7 @@ def _opcao(args, nome):
         try:
             valor = int(args[i + 1])
         except (IndexError, ValueError):
-            sys.exit("%s needs a whole number." % nome)
+            _erro("invalid_number", "%s needs a whole number." % nome)
         del args[i:i + 2]
         return valor
     return None
@@ -215,7 +236,7 @@ def minerar(no, k, numero_fixo=None, vitorias=None, saida=print):
         while vitorias is None or ganhas < vitorias:
             numero = numero_fixo if numero_fixo is not None else random.randint(1, info["range"])
             if not 1 <= numero <= info["range"]:
-                sys.exit("In phase %d the number must be between 1 and %d." % (info["phase"], info["range"]))
+                _erro("number_out_of_range", "In phase %d the number must be between 1 and %d." % (info["phase"], info["range"]))
             tentativa += 1
             resultado, valor, info = _tentar(no, k.address, numero, info)
             if resultado == "lose":
@@ -265,7 +286,7 @@ def _fim(como_json, texto, **dados):
 
 def _confirmar(sim):
     if not sim and input("Type YES to confirm: ").strip() != "YES":
-        sys.exit("Cancelled; nothing was sent.")
+        _erro("cancelled", "Cancelled; nothing was sent.")
 
 
 def main(argv):
@@ -276,11 +297,11 @@ def main(argv):
     no = _no(args)
     como_json, sim = _flag(args, "--json"), _flag(args, "--yes")
     if not args:
-        sys.exit(__doc__)
+        _erro("usage", __doc__, saida=2)
     cmd = args[0]
     if cmd == "new" and len(args) == 2:
         if os.path.exists(args[1]):
-            sys.exit("The file already exists; nothing was changed.")
+            _erro("file_exists", "The file already exists; nothing was changed.")
         seed = os.urandom(32)
         assinatura.gravar_seed(args[1], seed, _senha(True))
         endereco = pq.ChavesV2(seed).address
@@ -302,12 +323,12 @@ def main(argv):
         try:
             antiga = Wallet.from_seed(texto)
         except Exception:
-            sys.exit("This is not a valid old key.")
+            _erro("invalid_old_key", "This is not a valid old key.")
         d = _get(no, "/api/v1/address/" + antiga.address)
         saldo, nonce = d.get("balance_micro", 0), d.get("nonce", 0)
         print("Old address %s: %s AMEIXA" % (antiga.address, _moedas(saldo)))
         if saldo < MINIMO_PARA_MOVER_MICRO:
-            sys.exit("Nothing to move (less than 0.01).")
+            _erro("nothing_to_move", "Nothing to move (less than 0.01).")
         print("Moving everything to %s" % k.address, file=sys.stderr if como_json else sys.stdout)
         _confirmar(sim)
         msg = ("%s->%s:%d:%d" % (antiga.address, k.address, saldo, nonce)).encode()
@@ -315,28 +336,51 @@ def main(argv):
               "pub": antiga.pub_hex(), "sig": antiga.sign(msg).hex(), "msg": msg.hex()}
         r = _post(no, tx)
         if not r.get("status"):
-            sys.exit("Not accepted (%s). Nothing was lost; try again later." % (r.get("reason") or r.get("motivo") or r))
+            _recusada(r, "Not accepted (%s). Nothing was lost; try again later.")
         _relatar(no, antiga.address, regras_v2.txid(tx), como_json)
     elif cmd == "mine" and len(args) >= 2:
         numero, vitorias = _opcao(args, "--number"), _opcao(args, "--wins")
         if len(args) != 2:
-            sys.exit(__doc__)
+            _erro("usage", __doc__, saida=2)
         minerar(no, _abrir(args[1]), numero, vitorias)
     elif cmd == "send" and len(args) == 4:
         k = _abrir(args[1])
         para, micro = args[2], _micro(args[3])
         if not regras_v2.endereco_valido(para):
-            sys.exit("Invalid destination address.")
+            _erro("invalid_address", "Invalid destination address.")
         nonce = _get(no, "/api/v1/address/" + k.address).get("nonce", 0)
         print("Sending %s AMEIXA to %s" % (_moedas(micro), para), file=sys.stderr if como_json else sys.stdout)
         _confirmar(sim)
         r, tx = _enviar_v2(no, k, {"type": "transfer2", "src": k.address, "dst": para, "amount": micro, "nonce": nonce})
         if not r.get("status"):
-            sys.exit("Not accepted (%s). Nothing was lost." % (r.get("reason") or r.get("motivo") or r))
+            _recusada(r, "Not accepted (%s). Nothing was lost.")
         _relatar(no, k.address, regras_v2.txid(tx), como_json)
     else:
-        sys.exit(__doc__)
+        _erro("usage", __doc__, saida=2)
+
+
+def principal(argv):
+    """Runs a command. With --json every outcome, errors included, is one line of JSON on stdout:
+    {"error": <code>, "message": <text>, ...}. Exit codes: 0 done, 1 error, 2 usage, 3 refused by
+    the node, 4 node unreachable."""
+    como_json = "--json" in argv[1:]
+    try:
+        main(argv)
+    except ErroCarteira as e:
+        if como_json:
+            texto = "Unknown command or wrong arguments; see --help." if e.codigo == "usage" else e.texto
+            print(json.dumps(dict(e.dados, error=e.codigo, message=texto), sort_keys=True))
+        else:
+            print(e.texto, file=sys.stderr)
+        sys.exit(e.saida)
+    except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, json.JSONDecodeError) as e:
+        texto = "Cannot reach the node or read its answer (%s)." % (getattr(e, "reason", None) or e)
+        if como_json:
+            print(json.dumps({"error": "node_unreachable", "message": texto}, sort_keys=True))
+        else:
+            print(texto, file=sys.stderr)
+        sys.exit(4)
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    principal(sys.argv)

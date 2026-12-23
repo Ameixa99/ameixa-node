@@ -6,7 +6,7 @@ This guide is for exchanges, wallets, payment services and anyone who wants to a
 
 Use your own node for every deposit and withdrawal instead of relying on someone else's.
 
-1. Download the latest release from https://github.com/Ameixa99/ameixa-node/releases and verify it:
+1. Download the latest release from https://github.com/Ameixa99/ameixa-node/releases and verify it, running the verifier from a copy of this repository taken from GitHub (not from inside the zip you are checking):
 
    ```
    python tools/verify_release.py ameixa-node-<version>.zip SHA256SUMS SHA256SUMS.sig
@@ -96,6 +96,15 @@ Before crediting, read the same height again and check that `hash` is unchanged.
 
 Wait for at least **10 confirmations** before crediting; larger amounts can wait longer. Blocks are produced as wins and transactions arrive, so the time between blocks varies.
 
+### After crediting
+
+Your node always follows the chain with the most work; your own books must follow your node. For every deposit keep the `txid`, its height and the block hash, and keep checking that block hash after crediting (for example until the deposit is 100 blocks deep):
+
+- If the hash at that height changes and the `txid` is in the address history again at a new height, record the new height and hash; the deposit stays credited once it has the required confirmations again.
+- If the hash changes and the `txid` is no longer in the history, reverse the credit in your books, including any balance the customer already used from it, and credit it again only when the transaction reappears with the required confirmations.
+
+The same applies to withdrawals: check the withdrawal `txid` in the sending address history. If it disappears, check it again before paying again. A new `send` from the same wallet uses the same `nonce`, so the old and the new payment can never both be included.
+
 ## 6. Transfer fee
 
 The fee is taken from the amount sent, so the receiver gets `amount - fee`:
@@ -116,7 +125,7 @@ python tools/wallet_cli.py send <wallet file> <to address> <amount> [--node URL]
 - `<amount>` is in AMEIXA, with up to 6 decimals (for example `12.5`). The command asks for the wallet passphrase, shows the destination and amount, and asks you to type `YES`.
 - It prints the transaction id and, when the transaction is in a block, the block height. It waits for that exact transaction id, not just for the address nonce to change.
 - `--node` defaults to `http://127.0.0.1:8000`, your own node.
-- It signs locally, submits the transaction to the node and waits until it is in a block (the sender's `nonce` increases). Treat a withdrawal as final only after the same number of confirmations as a deposit, counted from the block that holds it (find it in the sending address history).
+- It signs locally, submits the transaction to the node and waits until that transaction is in a block. Treat a withdrawal as final only after the same number of confirmations as a deposit, counted from the block that holds it (find it in the sending address history).
 - Each address sends one transaction at a time, in `nonce` order. To pay out to many customers, use several hot wallets, or wait for each payment to be included before the next from the same wallet.
 - Validate destination addresses before sending; the command refuses invalid ones.
 
@@ -131,6 +140,15 @@ AMEIXA_WALLET_PASSPHRASE_FILE=/secure/hot-1.pass \
 
 - `--json` prints the result as one line of JSON, for example `{"height": 1234, "status": "in_block", "txid": "..."}` (`status` is `pending` if the block has not arrived yet). `new`, `address` and `balance` also accept `--json`.
 - `--yes` skips the confirmation question.
+- With `--json`, errors are also one line of JSON on standard output, for example `{"error": "rejected", "message": "...", "reason": "..."}`, and the exit code tells the outcome:
+
+  | Exit code | Meaning | `error` values |
+  |---|---|---|
+  | 0 | Done (`status` `in_block` or `pending`) | |
+  | 1 | Wallet or input problem; nothing was sent | `wrong_passphrase`, `wallet_not_found`, `passphrase_file`, `short_passphrase`, `passphrase_mismatch`, `file_exists`, `invalid_address`, `invalid_amount`, `invalid_number`, `number_out_of_range`, `invalid_old_key`, `nothing_to_move`, `v2_not_active`, `cancelled` |
+  | 2 | Unknown command or wrong arguments | `usage` |
+  | 3 | The node refused the transaction; nothing was lost (`reason` says why) | `rejected` |
+  | 4 | The node could not be reached or gave an unreadable answer; check the address history before sending again | `node_unreachable` |
 - `AMEIXA_WALLET_PASSPHRASE_FILE` reads the passphrase from the first line of that file instead of asking for it. Keep it readable only by the account that runs the wallet.
 - Wallet files are created readable only by their owner (mode 600 on Linux and macOS).
 

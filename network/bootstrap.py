@@ -75,6 +75,13 @@ def _memoria_livre():
                 return int(st.ullAvailPhys)
         except Exception:
             pass
+    try:
+        # systems without /proc (macOS and others): half of the physical memory as the estimate
+        total = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        if total > 0:
+            return total // 2
+    except (AttributeError, OSError, ValueError):
+        pass
     return None
 
 
