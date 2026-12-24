@@ -50,7 +50,7 @@ async function loadStatus() {
     const s = await r.json();
 
     const st = document.getElementById("status");
-    st.replaceChildren();
+    st.textContent = "";
     [["Height", s.height], ["Supply", s.supply], ["Network", s.network], ["Protocol", "v" + s.protocol_version]]
         .forEach(([rotulo, valor], i) => {
             if (i) st.append(" | ");
@@ -65,7 +65,7 @@ async function loadBlocks() {
     const d = await r.json();
 
     const lista = document.getElementById("blocks");
-    lista.replaceChildren();
+    lista.textContent = "";
 
     const last = d.blocks.slice(-10).reverse();
 
