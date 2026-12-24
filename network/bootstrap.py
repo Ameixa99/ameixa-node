@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import os
-from ledger.chain import Blockchain, _escrever_arquivo_atomico, FUTURO_ACEITO_DE_PEERS_S
+from ledger.chain import Blockchain, _escrever_arquivo_atomico
 from ledger import snapshot as retrato
 
 _RETRATOS = {}
@@ -352,12 +352,6 @@ def _ponta_anunciada_confere(peer, altura, hash_declarado):
         return True
 
 
-def _ponta_no_futuro(blocks):
-    """Same limit as a block received from a peer: a tip further ahead of the local clock is refused."""
-    ts = blocks[-1].get("timestamp") if blocks else None
-    return isinstance(ts, int) and not isinstance(ts, bool) and ts > time.time() + FUTURO_ACEITO_DE_PEERS_S
-
-
 def _baixar_e_validar(peer, altura_declarada, hash_declarado):
     maior_checkpoint = max(protocol.CHECKPOINTS, default=0)
     if altura_declarada < maior_checkpoint:
@@ -373,9 +367,6 @@ def _baixar_e_validar(peer, altura_declarada, hash_declarado):
         blocks, ret = rapida
         if blocks[-1].get("hash") != hash_declarado or blocks[-1].get("height") != altura_declarada:
             print(f"[BOOTSTRAP] Peer {peer} sent another tip during fast start, rejecting")
-            return None
-        if _ponta_no_futuro(blocks):
-            print(f"[BOOTSTRAP] Peer {peer}: the tip is too far ahead of the local clock, rejecting")
             return None
         try:
             retrato.guardar_base(ret)
@@ -423,10 +414,6 @@ def _baixar_e_validar(peer, altura_declarada, hash_declarado):
 
     except Exception as e:
         print("[BOOTSTRAP] Error:", e)
-        return None
-
-    if _ponta_no_futuro(blocks):
-        print(f"[BOOTSTRAP] Peer {peer}: the tip is too far ahead of the local clock, rejecting")
         return None
 
     try:
