@@ -145,7 +145,7 @@ AMEIXA_WALLET_PASSPHRASE_FILE=/secure/hot-1.pass \
   | Exit code | Meaning | `error` values |
   |---|---|---|
   | 0 | Done (`status` `in_block` or `pending`) | |
-  | 1 | Wallet or input problem; nothing was sent | `wrong_passphrase`, `wallet_not_found`, `passphrase_file`, `short_passphrase`, `passphrase_mismatch`, `file_exists`, `invalid_address`, `invalid_amount`, `invalid_number`, `number_out_of_range`, `invalid_old_key`, `nothing_to_move`, `v2_not_active`, `cancelled`, `bad_file`, `wrong_wallet`, `wrong_network` |
+  | 1 | Wallet or input problem; nothing was sent | `wrong_passphrase`, `wallet_not_found`, `passphrase_file`, `short_passphrase`, `passphrase_mismatch`, `file_exists`, `invalid_address`, `invalid_amount`, `invalid_number`, `number_out_of_range`, `invalid_old_key`, `nothing_to_move`, `v2_not_active`, `cancelled`, `bad_file`, `wrong_wallet`, `wrong_network`, `rescue_needed` |
   | 2 | Unknown command or wrong arguments | `usage` |
   | 3 | The node refused the transaction; nothing was lost (`reason` says why) | `rejected` |
   | 4 | The node could not be reached or gave an unreadable answer; check the address history before sending again | `node_unreachable` |
@@ -163,7 +163,7 @@ AMEIXA_WALLET_PASSPHRASE_FILE=/secure/hot-1.pass \
   online:   python tools/wallet_cli.py broadcast signed.json
   ```
 
-  `prepare` uses no key: it reads the address nonce and the network settings from your node. `sign` checks that the request is for this network and this wallet, shows the destination and amount, and writes the signed transaction; the key never leaves the offline machine. `broadcast` sends it and waits for its block, like `send`. Sending the same signed file twice never pays twice. Prepare and sign one payment at a time per cold address, and prepare the next one after the previous is in a block.
+  `prepare` uses no key: it reads the address nonce and the network settings from your node. `sign` checks that the request is for this network and this wallet, shows the destination, the amount and which keys it signs with, and writes the signed transaction. It signs with the daily keys; it uses the rescue key only when you add `--rescue`, and it stops with `rescue_needed` if the request says the network accepts only the rescue key, so the online computer can never choose the keys for you; the key never leaves the offline machine. `broadcast` sends it and waits for its block, like `send`. Sending the same signed file twice never pays twice. Prepare and sign one payment at a time per cold address, and prepare the next one after the previous is in a block.
 - Back up every wallet file. A lost file or passphrase cannot be recovered by anyone.
 
 ## 9. Request limits

@@ -849,6 +849,28 @@ class Blockchain:
                 else effective_pow_bits(phase, gaps, v2=False))
         return (tip, phase, bits, reciclada, produtores.usa_janela_ref(prox), tuple(state["recent"]))
 
+    def parametros_de_mineracao_completos(self):
+        """parametros_de_mineracao_janela plus bits_da_janela, all read from one copy of the state, so a
+        block arriving in between cannot pair the hashes of one tip with the bits of another."""
+        with self.lock:
+            return self._parametros_completos()
+
+    def _parametros_completos(self):
+        tip, state = self.estado_atual()
+        phase = get_phase_for_mined(state["total_mined"])
+        gaps = state["win_gaps_by_phase"][phase["phase"]]
+        prox = tip["height"] + 1
+        reciclada = (state["total_emitted"] >= MAX_SUPPLY and state["recycled_available"] > 0
+                     and not produtores.reciclagem_imediata(prox))
+        bits = (self._bits_exigidos(state, phase, prox, time.time()) if produtores.regras_v2(prox)
+                else effective_pow_bits(phase, gaps, v2=False))
+        janela = produtores.usa_janela_ref(prox)
+        recentes = tuple(state["recent"])
+        janela_bits = None
+        if janela and produtores.dif_tempo(prox):
+            janela_bits = (FOLGA_REF_BITS, [list(x) for x in state["recent_bits"]])
+        return tip, phase, bits, reciclada, janela, recentes, janela_bits
+
     def bits_da_janela(self):
         """(slack in bits, [(phase, bits)] of each hash of the window, in the same order) when the
         difficulty rule of producers.dif_tempo applies to the next block, otherwise None: with it a

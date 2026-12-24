@@ -802,7 +802,7 @@ async function mine(info, numero) {
       ultimaChecagem = Date.now();
       try {
         const novo = await fetchMiningInfo();
-        if (novo && typeof novo.prev_hash === 'string' && Number.isInteger(novo.pow_bits) && novo.prev_hash !== cur.prev_hash) {
+        if (novo && typeof novo.prev_hash === 'string' && Number.isInteger(novo.pow_bits) && regrasMudaram(novo, cur)) {
           cur = novo;
           if (!(cur.window && cur.recent.includes(base))) { base = cur.prev_hash; bitsBase = cur.pow_bits; faseBase = cur.phase; }
           target = 1n << BigInt(256 - bitsDaBusca());
@@ -813,6 +813,13 @@ async function mine(info, numero) {
       } catch (e) {  }
     }
   }
+}
+
+function regrasMudaram(a, b) {
+  return a.prev_hash !== b.prev_hash || a.pow_bits !== b.pow_bits || a.phase !== b.phase ||
+    a.range !== b.range || a.ref_slack_bits !== b.ref_slack_bits ||
+    JSON.stringify(a.recent_bits || null) !== JSON.stringify(b.recent_bits || null) ||
+    JSON.stringify(a.recent || null) !== JSON.stringify(b.recent || null);
 }
 
 async function lerSaldo() {

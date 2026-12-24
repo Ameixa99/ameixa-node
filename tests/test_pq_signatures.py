@@ -59,6 +59,40 @@ check(f"verification: {len(nist['sigver'])} cases ({sum(not t['testPassed'] for 
 check(f"official sigGen signatures accepted ({len(nist['siggen'])})",
       all(pq._mldsa_ok(H(t["pk"]), H(t["signature"]), H(t["context"]), H(t["message"])) for t in nist["siggen"]))
 
+print("2b) SLH-DSA-SHAKE-128s/128f (NIST ACVP)")
+from ledger import slh_dsa  # noqa: E402
+_SLH = {"SLH-DSA-SHAKE-128s": slh_dsa.P128S, "SLH-DSA-SHAKE-128f": slh_dsa.P128F}
+slh = json.load(open(os.path.join(HERE, "vectors", "nist_slhdsa_shake128.json")))
+
+
+def _slh_par(t):
+    p = _SLH[t["set"]]
+    sk, pk = slh_dsa.keygen(p, H(t["skSeed"] + t["skPrf"] + t["pkSeed"]))
+    return b"".join(sk).hex().upper() == t["sk"].upper() and b"".join(pk).hex().upper() == t["pk"].upper()
+
+
+def _slh_confere(t):
+    p, pk, sig = _SLH[t["set"]], H(t["pk"]), H(t["signature"])
+    try:
+        return (len(sig) == p.tamanho_assinatura()
+                and bool(slh_dsa.verify(p, H(t["message"]), slh_dsa.desserializa(p, sig), (pk[:p.n], pk[p.n:]))))
+    except Exception:
+        return False
+
+
+def _slh_assina(t):
+    p, sk = _SLH[t["set"]], H(t["sk"])
+    n = p.n
+    extra = H(t["additionalRandomness"]) if "additionalRandomness" in t else None
+    sig = slh_dsa.sign(p, H(t["message"]), (sk[:n], sk[n:2 * n], sk[2 * n:3 * n], sk[3 * n:]), extra)
+    return slh_dsa.serializa(p, sig).hex().upper() == t["signature"].upper()
+
+
+check(f"key generation: {len(slh['keygen'])} cases equal to NIST", all(_slh_par(t) for t in slh["keygen"]))
+check(f"verification: {len(slh['sigver'])} cases ({sum(not t['testPassed'] for t in slh['sigver'])} tampered) with the same result as NIST",
+      all(_slh_confere(t) == t["testPassed"] for t in slh["sigver"]))
+check(f"signing: {len(slh['siggen'])} official signatures reproduced byte for byte (with and without extra randomness)", all(_slh_assina(t) for t in slh["siggen"]))
+
 print("3) cross vectors with the browser")
 v = json.load(open(os.path.join(HERE, "vectors", "browser_cross_vectors.json")))
 ctx, msg = H(v["ctx"]), H(v["msg"])

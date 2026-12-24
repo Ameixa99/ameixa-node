@@ -49,29 +49,33 @@ async function loadStatus() {
     const r = await fetch("/api/v1/status");
     const s = await r.json();
 
-    document.getElementById("status").innerHTML =
-        "<b>Height:</b> " + s.height +
-        " | <b>Supply:</b> " + s.supply +
-        " | <b>Network:</b> " + s.network +
-        " | <b>Protocol:</b> v" + s.protocol_version;
+    const st = document.getElementById("status");
+    st.replaceChildren();
+    [["Height", s.height], ["Supply", s.supply], ["Network", s.network], ["Protocol", "v" + s.protocol_version]]
+        .forEach(([rotulo, valor], i) => {
+            if (i) st.append(" | ");
+            const b = document.createElement("b");
+            b.textContent = rotulo + ":";
+            st.append(b, " " + valor);
+        });
 }
 
 async function loadBlocks() {
     const r = await fetch("/api/v1/blocks");
     const d = await r.json();
 
-    let html = "";
+    const lista = document.getElementById("blocks");
+    lista.replaceChildren();
 
     const last = d.blocks.slice(-10).reverse();
 
     for (const b of last) {
-        html += `<div>
-            <b>#${b.height}</b>
-            hash=${b.hash}
-        </div>`;
+        const linha = document.createElement("div");
+        const num = document.createElement("b");
+        num.textContent = "#" + b.height;
+        linha.append(num, " hash=" + b.hash);
+        lista.append(linha);
     }
-
-    document.getElementById("blocks").innerHTML = html;
 }
 
 async function search() {

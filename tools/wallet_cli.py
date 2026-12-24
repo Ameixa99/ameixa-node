@@ -10,11 +10,12 @@
         moves the whole balance of an old key (typed, hidden) to the wallet's AMEIXA1 address
     python tools/wallet_cli.py send <wallet file> <to address> <amount> [--node URL]
     python tools/wallet_cli.py prepare <from address> <to address> <amount> <request file> [--node URL]
-    python tools/wallet_cli.py sign <wallet file> <request file> <signed file>
+    python tools/wallet_cli.py sign <wallet file> <request file> <signed file> [--rescue]
     python tools/wallet_cli.py broadcast <signed file> [--node URL]
         a payment from a wallet kept on a computer that never connects: `prepare` (online, no key)
         writes what the payment needs to know from the network, `sign` (offline) signs it,
         `broadcast` (online, no key) sends the signed transaction and waits for its block
+        sign uses the daily keys; it signs with the rescue key only when --rescue is given
     python tools/wallet_cli.py mine <wallet file> [--number N] [--wins N] [--node URL]
         mines with this computer: each try picks a number (random, or the one given with --number)
         and wins 1 AMEIXA when it is drawn; stops after --wins wins, or with Ctrl+C
@@ -203,6 +204,14 @@ def _info_valida(info):
     return isinstance(info, dict) and isinstance(info.get("prev_hash"), str) and isinstance(info.get("pow_bits"), int)
 
 
+_CAMPOS_DA_REGRA = ("prev_hash", "pow_bits", "phase", "range", "ref_slack_bits", "recent_bits", "recent")
+
+
+def _regras_mudaram(a, b):
+    """The target can change without a new block (difficulty drops with time without wins)."""
+    return any(a.get(c) != b.get(c) for c in _CAMPOS_DA_REGRA)
+
+
 def _tentar(no, endereco, numero, info):
     """One try, as the web wallet does it: search for a seed under the target, then the draw decides.
     Returns ("win", content to sign, info) or ("lose", drawn number, info)."""
@@ -210,7 +219,17 @@ def _tentar(no, endereco, numero, info):
     base, bits_base, fase_base = cur["prev_hash"], cur["pow_bits"], cur["phase"]
 
     def bits(p):
-        return bits_base if (p.get("window") and p["phase"] == fase_base) else p["pow_bits"]
+        if not (p.get("window") and p["phase"] == fase_base):
+            return p["pow_bits"]
+        folga, rb, recent = p.get("ref_slack_bits"), p.get("recent_bits"), p.get("recent")
+        if isinstance(folga, int) and isinstance(rb, list) and isinstance(recent, list):
+            # same rule as consensus: the bits stored for this base, at most `folga` easier than now
+            i = recent.index(base) if base in recent else -1
+            par = rb[i] if 0 <= i < len(rb) else None
+            if not (isinstance(par, list) and len(par) == 2 and par[0] == p["phase"] and par[1] < p["pow_bits"]):
+                return p["pow_bits"]
+            return max(par[1], p["pow_bits"] - folga)
+        return bits_base
 
     alvo = 1 << (256 - bits(cur))
     nonce = random.randrange(2 ** 31)
@@ -250,7 +269,7 @@ def _tentar(no, endereco, numero, info):
                 novo = _get(no, "/api/v1/mining_info")
             except Exception:
                 novo = None
-            if _info_valida(novo) and novo["prev_hash"] != cur["prev_hash"]:
+            if _info_valida(novo) and _regras_mudaram(novo, cur):
                 cur = novo
                 if not (cur.get("window") and base in cur.get("recent", [])):
                     base, bits_base, fase_base = cur["prev_hash"], cur["pow_bits"], cur["phase"]
@@ -327,6 +346,7 @@ def main(argv):
         return
     no = _no(args)
     como_json, sim = _flag(args, "--json"), _flag(args, "--yes")
+    resgate = _flag(args, "--rescue")
     if not args:
         _erro("usage", __doc__, saida=2)
     cmd = args[0]
@@ -404,9 +424,14 @@ def main(argv):
         k = _abrir(args[1])
         if tx["src"] != k.address:
             _erro("wrong_wallet", "The request is for %s, not for this wallet (%s)." % (tx["src"], k.address))
-        print("Signing %s AMEIXA to %s" % (_moedas(tx["amount"]), tx["dst"]), file=sys.stderr if como_json else sys.stdout)
+        if pedido.get("rescue") is True and not resgate:
+            _erro("rescue_needed", "The request says the network accepts only the rescue key now. Check this on a "
+                  "trusted source and, if it is right, run sign again with --rescue.")
+        caminho = "rescue key (SLH-DSA)" if resgate else "daily keys (ECDSA + ML-DSA-65)"
+        print("Signing %s AMEIXA to %s with the %s" % (_moedas(tx["amount"]), tx["dst"], caminho),
+              file=sys.stderr if como_json else sys.stdout)
         _confirmar(sim)
-        if pedido.get("rescue") is True:
+        if resgate:
             assinada = regras_v2.montar_resgate(k, dict(tx))
         else:
             assinada = regras_v2.montar(k, dict(tx), pedido.get("registered") is True)

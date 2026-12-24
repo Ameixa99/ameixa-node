@@ -465,7 +465,7 @@ def mining_info(request: Request):
         return em_cache["payload"]
     if not check_rate_limit("/api/v1/mining_info", request.client.host):
         return JSONResponse(status_code=429, content={"error": "rate limited"})
-    tip, phase, pow_bits_efetivo, reciclada, janela, recentes = chain.parametros_de_mineracao_janela()
+    tip, phase, pow_bits_efetivo, reciclada, janela, recentes, janela_bits = chain.parametros_de_mineracao_completos()
     payload = {
         "prev_hash": tip["hash"],
         "window": janela,
@@ -481,7 +481,6 @@ def mining_info(request: Request):
         "network": protocol.NETWORK_ID,
         "genesis_hash": chain.genesis,
     }
-    janela_bits = chain.bits_da_janela() if janela else None
     if janela_bits is not None and len(janela_bits[1]) == len(recentes):
         # bits of each base of the window (same order as `recent`) and the largest slack of an older
         # base below `pow_bits`
