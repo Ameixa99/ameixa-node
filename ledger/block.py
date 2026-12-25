@@ -26,6 +26,11 @@ def _v22(height) -> bool:
     return produtores.v22(height)
 
 
+def _molde(height) -> bool:
+    from ledger import producers as produtores
+    return produtores.molde(height)
+
+
 def _hash_hex(v) -> bool:
     return isinstance(v, str) and len(v) == 64 and all(c in "0123456789abcdef" for c in v)
 
@@ -69,6 +74,7 @@ class Block:
         producer_sig: Optional[str] = None,
         witness_root: Optional[str] = None,
         state_root: Optional[str] = None,
+        peso_unidade: Optional[int] = None,
     ):
 
         self.height = height
@@ -116,6 +122,18 @@ class Block:
             else:
                 self.merkle_root = sha256("".join(self.txids).encode())
 
+        # From the template activation the block declares W = R << b, the weight of each win that weighs
+        # in it; consensus checks the value against the state and the block hash covers it.
+        if height > 0 and _molde(height):
+            if peso_unidade is not None and (not isinstance(peso_unidade, int) or isinstance(peso_unidade, bool)
+                                             or peso_unidade < 1):
+                raise ValueError("weight_unit must be a positive integer")
+            self.peso_unidade = peso_unidade
+        else:
+            if peso_unidade is not None:
+                raise ValueError("weight_unit only exists from the template activation height")
+            self.peso_unidade = None
+
         self.block_hash = self.compute_hash()
 
 
@@ -138,6 +156,8 @@ class Block:
             d["witness_root"] = self.witness_root
         if self.state_root is not None:
             d["state_root"] = self.state_root
+        if self.peso_unidade is not None:
+            d["weight_unit"] = self.peso_unidade
         return d
 
     def compute_hash(self):
@@ -231,6 +251,8 @@ class Block:
             d["witness_root"] = self.witness_root
         if self.state_root is not None:
             d["state_root"] = self.state_root
+        if self.peso_unidade is not None:
+            d["weight_unit"] = self.peso_unidade
 
         if self.txs:
             d["txs"] = self.txs
@@ -298,6 +320,10 @@ class Block:
         if data["height"] > 0 and _v22(data["height"]):
             if not (_hash_hex(data.get("witness_root")) and _hash_hex(data.get("state_root"))):
                 raise ValueError("a v22 block must carry witness_root and state_root")
+        if data["height"] > 0 and _molde(data["height"]):
+            _w = data.get("weight_unit")
+            if not isinstance(_w, int) or isinstance(_w, bool) or _w < 1:
+                raise ValueError("a block from the template activation must carry weight_unit")
 
         block = cls(
             height=data["height"],
@@ -314,6 +340,7 @@ class Block:
             producer_sig=data.get("producer_sig"),
             witness_root=data.get("witness_root"),
             state_root=data.get("state_root"),
+            peso_unidade=data.get("weight_unit"),
         )
 
         if not conferir_merkle:

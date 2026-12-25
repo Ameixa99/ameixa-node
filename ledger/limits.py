@@ -232,13 +232,14 @@ CAMPOS_DO_BLOCO = frozenset({
     "height", "prev_hash", "timestamp", "difficulty", "nonce", "merkle_root", "hash",
     "network", "version", "producer", "producer_pub", "producer_sig", "txs", "txids",
     "witness_root", "state_root",
+    "weight_unit",          # block template: only from its activation, checked by consensus
 })
 
 
 def cabecalho_com_campos_conhecidos(raw) -> bool:
     """A header stored without transactions (below a node's base): only header fields."""
     return (isinstance(raw, dict) and raw.get("pruned") is True and "txs" not in raw and "txids" not in raw
-            and all(k in CAMPOS_DO_BLOCO or k in ("pruned", "weight") for k in raw)
+            and all(k in CAMPOS_DO_BLOCO or k in ("pruned", "weight", "template_weight") for k in raw)
             and len(json.dumps(raw)) <= 8192)
 
 

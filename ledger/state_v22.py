@@ -97,5 +97,9 @@ def fechar(state, velhos) -> str:
 
 
 def raiz(state) -> str:
-    g = hashlib.sha256(_json({k: state[k] for k in _CAMPOS_GLOBAIS})).digest()
+    glob = {k: state[k] for k in _CAMPOS_GLOBAIS}
+    if "template_weight_total" in state:
+        # only from the block template activation: roots before it stay the same
+        glob["template_weight_total"] = state["template_weight_total"]
+    g = hashlib.sha256(_json(glob)).digest()
     return hashlib.sha256(DOMINIO + g + state["muhash"].digest()).hexdigest()

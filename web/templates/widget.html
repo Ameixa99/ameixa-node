@@ -690,6 +690,29 @@ document.getElementById('btnSend').addEventListener('click', async () => {
   }
 });
 
+// Block template: its id is recomputed here from its fields, with the same serialization as the node;
+// a template whose id does not match is ignored.
+const _DOM_MOLDE = new TextEncoder().encode('AMEIXA-TEMPLATE-1');
+function moldeIdHex(m, rede, genesis) {
+  const r = new TextEncoder().encode(rede), p = new TextEncoder().encode(m.template_producer);
+  const alt = new Uint8Array(8);
+  let x = BigInt(m.template_height);
+  for (let i = 7; i >= 0; i--) { alt[i] = Number(x & 255n); x >>= 8n; }
+  const partes = [_DOM_MOLDE, Uint8Array.of(r.length), r, hexToBytes(genesis), hexToBytes(m.ref), alt,
+                  Uint8Array.of(p.length), p, hexToBytes(m.commons_root)];
+  const tot = new Uint8Array(partes.reduce((a, b) => a + b.length, 0));
+  let o = 0;
+  for (const b of partes) { tot.set(b, o); o += b.length; }
+  return bytesToHex(sha256Sync(tot));
+}
+function moldeDe(info) {
+  const m = info && info.template;
+  if (!m || typeof m.ref !== 'string' || !Number.isInteger(m.template_height) || typeof m.template_producer !== 'string'
+      || typeof m.commons_root !== 'string') return null;
+  const id = moldeIdHex(m, info.network, info.genesis_hash);
+  return id === m.template_id ? Object.assign({}, m, { idHex: id }) : null;
+}
+
 async function fetchMiningInfo() {
   const r = await fetch('/api/v1/mining_info');
   return r.json();
@@ -699,6 +722,9 @@ async function mine(info, numero) {
   const progress = document.getElementById('progress');
   let cur = info;
   let base = info.prev_hash;
+  // with a template, attempts are on the template of the next block (its parent is the tip)
+  let molde = carteiraV2 ? moldeDe(info) : null;
+  if (molde) base = molde.ref;
 
   let bitsBase = info.pow_bits;
   let faseBase = info.phase;
@@ -721,7 +747,7 @@ async function mine(info, numero) {
   let attempts = 0;
 
   while (true) {
-    const data = base + address + JSON.stringify([numero]) + String(nonce);
+    const data = (molde ? molde.idHex : base) + address + JSON.stringify([numero]) + String(nonce);
     const seedBytes = memoryHardHashSync(new TextEncoder().encode(data));
     const seedTx = bytesToHex(seedBytes);
     const seedInt = BigInt('0x' + seedTx);
@@ -747,6 +773,7 @@ async function mine(info, numero) {
       if (!baseValida || seedInt >= alvoAtual || sorteioAtual !== numero) {
         cur = fresh;
         if (!baseValida) { base = cur.prev_hash; bitsBase = cur.pow_bits; faseBase = cur.phase; }
+        if (carteiraV2 && (cur.template || molde)) { molde = moldeDe(cur); if (molde) base = molde.ref; }
         target = 1n << BigInt(256 - bitsDaBusca());
         if (!(numero >= 1 && numero <= cur.range)) {
           return { status: 'out_of_range', range: cur.range, attempts };
@@ -762,7 +789,10 @@ async function mine(info, numero) {
         const conteudo = { type: 'mint2', dst: address, amount: 1, numbers: [numero], seed: seedTx, nonce: String(nonce) };
         if (HOST_BONUS_ADDR) conteudo.host = HOST_BONUS_ADDR;
         if (reciclada) conteudo.recycled = true;
-        if (cur.window) conteudo.ref = base;
+        if (molde) {
+          conteudo.ref = molde.ref; conteudo.template_height = molde.template_height;
+          conteudo.template_producer = molde.template_producer; conteudo.commons_root = molde.commons_root;
+        } else if (cur.window) conteudo.ref = base;
         return { status: 'win', number: draw, attempts, tx: await assinarV2(conteudo, cur) };
       }
       const hostNoMsg = HOST_BONUS_ADDR ? HOST_BONUS_ADDR : '';
@@ -805,6 +835,14 @@ async function mine(info, numero) {
         if (novo && typeof novo.prev_hash === 'string' && Number.isInteger(novo.pow_bits) && regrasMudaram(novo, cur)) {
           cur = novo;
           if (!(cur.window && cur.recent.includes(base))) { base = cur.prev_hash; bitsBase = cur.pow_bits; faseBase = cur.phase; }
+          if (carteiraV2 && (cur.template || molde)) {
+            // a new template (new tip): attempts move to it, which is the one that weighs
+            const novoMolde = moldeDe(cur);
+            if (!molde || !novoMolde || novoMolde.idHex !== molde.idHex) {
+              molde = novoMolde;
+              if (molde) { base = molde.ref; bitsBase = cur.pow_bits; faseBase = cur.phase; }
+            }
+          }
           target = 1n << BigInt(256 - bitsDaBusca());
           if (!(numero >= 1 && numero <= cur.range)) {
             return { status: 'out_of_range', range: cur.range, attempts };
@@ -819,7 +857,8 @@ function regrasMudaram(a, b) {
   return a.prev_hash !== b.prev_hash || a.pow_bits !== b.pow_bits || a.phase !== b.phase ||
     a.range !== b.range || a.ref_slack_bits !== b.ref_slack_bits ||
     JSON.stringify(a.recent_bits || null) !== JSON.stringify(b.recent_bits || null) ||
-    JSON.stringify(a.recent || null) !== JSON.stringify(b.recent || null);
+    JSON.stringify(a.recent || null) !== JSON.stringify(b.recent || null) ||
+    ((a.template || {}).template_id || null) !== ((b.template || {}).template_id || null);
 }
 
 async function lerSaldo() {

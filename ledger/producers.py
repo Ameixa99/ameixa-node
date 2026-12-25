@@ -44,6 +44,14 @@ DIF_TEMPO_A_PARTIR_DA_ALTURA = 1180
 def dif_tempo(height):
     return height >= DIF_TEMPO_A_PARTIR_DA_ALTURA
 
+# Block template and weight by expected work: each win is bound to a template (parent, height,
+# producer, ordinary transactions) and only weighs in the block built from that template.
+MOLDE_A_PARTIR_DA_ALTURA = 10 ** 9
+
+
+def molde(height):
+    return height >= MOLDE_A_PARTIR_DA_ALTURA
+
 
 def v22(height):
     return height >= V22_A_PARTIR_DA_ALTURA

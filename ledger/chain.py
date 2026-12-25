@@ -35,6 +35,7 @@ from ledger.crypto_lock import CRYPTO_LOCK
 from ledger import producers as produtores
 from ledger import chain_file as arquivo_cadeia
 from ledger.weight import peso_do_bloco
+from ledger import template as molde
 from ledger.pow_hash import memory_hard_hexdigest
 from ledger.phases import (
     MAX_SUPPLY,
@@ -378,12 +379,19 @@ class Blockchain:
                 break
 
     def _marcar_chegada(self, h):
-        if self.TIE_BREAK != "first_seen":
+        # from the template activation the final tie-break is always the arrival order
+        if self.TIE_BREAK != "first_seen" and not produtores.molde(self._altura_de_chegada(h)):
             return
         arrival = self.__dict__.setdefault("_arrival", {})
         if h not in arrival:
             arrival[h] = self.__dict__.get("_arrival_seq", 0)
             self.__dict__["_arrival_seq"] = arrival[h] + 1
+
+    def _altura_de_chegada(self, h):
+        try:
+            return self.blocks[h]["height"]
+        except Exception:
+            return -1
 
     def _persistir_ou_reverter(self):
         """Persist the best chain; on failure, reload memory from disk."""
@@ -454,7 +462,7 @@ class Blockchain:
             off = arquivo_cadeia.tamanho(self._caminho)
             linhas = []
             pos = off
-            ac = arm.acum_de(ultimo) if ultimo else (0, 0, 0)
+            ac = arm.acum_de(ultimo) if ultimo else (0, 0, 0, 0)
             partes = []
             for b in novos:
                 texto = json.dumps(b) + "\n"
@@ -482,7 +490,7 @@ class Blockchain:
                 "reorganization deeper than the compressed part of the chain (height %d, compressed up to %d): "
                 "run `python3 ledger/chain_file.py restaurar` with the node stopped, then restart it"
                 % (ponto, est_arq["base_altura"]))
-        ac = arm.acum_de(arm.hash_em(ponto - 1)) if ponto > 0 else (0, 0, 0)
+        ac = arm.acum_de(arm.hash_em(ponto - 1)) if ponto > 0 else (0, 0, 0, 0)
         tmp = self._caminho + ".tmp"
         linhas = []
         with open(tmp, "wb") as out:
@@ -513,6 +521,9 @@ class Blockchain:
     def _chave_de_ordem(self, blk):
         """Total order between competing blocks (lower is better)."""
         txs = blk.get("txs", [])
+        if produtores.molde(blk.get("height", 0)):
+            ms = molde.menor_semente(blk)
+            return (-molde.peso_novo(blk), ms if ms is not None else 1 << 256, 0, blk["hash"])
         n_mints = sum(1 for t in txs if isinstance(t, dict) and t.get("type") in ("mint", "mint2"))
         return (-peso_do_bloco(blk), -produtores.prioridade_bloco(blk.get("producer"), txs, blk.get("height")),
                 -n_mints, blk["hash"])
@@ -572,13 +583,12 @@ class Blockchain:
         if not (excesso_de_pontas or excesso_de_blocos):
             return
 
-        pontuados = []
-        hosp = self.TIE_BREAK == "hospedado"
-        for tip_hash in self.tips:
-            score, pa, pb = self._acumulado(tip_hash)
-            pontuados.append((score, tip_hash, (pa, pb) if hosp else (0, 0)))
-
-        pontuados.sort(key=lambda par: (-par[0], -par[2][0], -par[2][1], par[1]))
+        # Same rule as get_best_chain, best first: the tip it would choose always survives.
+        melhor_primeiro = self._pontas_em_ordem()
+        if melhor_primeiro and melhor_primeiro[0] != self._melhor_ponta():
+            melhor_primeiro.remove(self._melhor_ponta())
+            melhor_primeiro.insert(0, self._melhor_ponta())
+        pontuados = [(None, h, None) for h in melhor_primeiro]
 
         sobreviventes = pontuados[:MAX_FORK_TIPS]
         podados = pontuados[MAX_FORK_TIPS:]
@@ -651,7 +661,7 @@ class Blockchain:
         return (produtores.prioridade_bloco(blk.get("producer"), txs, blk.get("height")), n_mints)
 
     def _acumulado(self, h):
-        """Accumulated (work, host priority, mints) of a branch."""
+        """Accumulated (work, host priority, mints, template weight) of a branch."""
         memo = self.__dict__.setdefault("_acum_memo", {})
         r = memo.get(h)
         if r is not None:
@@ -669,10 +679,9 @@ class Blockchain:
             if blk["height"] == 0:
                 break
             cur = blk["prev_hash"]
-        base = memo.get(cur, (0, 0, 0))
+        base = memo.get(cur, (0, 0, 0, 0))
         for blk in reversed(pilha):
-            p, n = self._prioridade_do_bloco(blk)
-            base = (base[0] + peso_do_bloco(blk), base[1] + p, base[2] + n)
+            base = self._acumular_linha(blk, base)
             memo[blk["hash"]] = base
         return memo[h]
 
@@ -697,21 +706,67 @@ class Blockchain:
                 return a < b
         return tip < atual
 
-    def _melhor_ponta(self):
-        """Best tip: most accumulated work, then host priority, then lowest hash."""
-        best_tip = None
-        best_score = -1
-        best_prio = (0, 0)
+    def _menor_semente_dos_ramos(self, a, b):
+        """Lowest seed among the weighing wins of each branch, above the common ancestor of `a` and `b`."""
+        ma = mb = None
+        while a != b:
+            ba, bb = self.blocks[a], self.blocks[b]
+            if ba["height"] >= bb["height"]:
+                s_ = molde.menor_semente(ba)
+                if s_ is not None and (ma is None or s_ < ma):
+                    ma = s_
+                if ba["height"] == 0:
+                    break
+                a = ba["prev_hash"]
+            else:
+                s_ = molde.menor_semente(bb)
+                if s_ is not None and (mb is None or s_ < mb):
+                    mb = s_
+                if bb["height"] == 0:
+                    break
+                b = bb["prev_hash"]
+        return ma, mb
+
+    def _ganha(self, a, b):
+        """True if tip `a` beats tip `b`.
+
+        With both tips at or above the template activation: higher template weight; then the lowest
+        seed among the weighing wins above the common ancestor; with no weighing win on either side,
+        the one that reached this node first. Otherwise the previous rule: accumulated work, host
+        priority, lowest hash."""
+        if a == b:
+            return False
+        ha, hb = self.blocks[a]["height"], self.blocks[b]["height"]
+        acum_a, acum_b = self._acumulado(a), self._acumulado(b)
+        if produtores.molde(ha) and produtores.molde(hb):
+            if acum_a[3] != acum_b[3]:
+                return acum_a[3] > acum_b[3]
+            sa, sb = self._menor_semente_dos_ramos(a, b)
+            if sa != sb:
+                return sa is not None and (sb is None or sa < sb)
+            arrival = getattr(self, "_arrival", {})
+            ca, cb = arrival.get(a, 1 << 60), arrival.get(b, 1 << 60)
+            if ca != cb:
+                return ca < cb
+            return a < b
+        if acum_a[0] != acum_b[0]:
+            return acum_a[0] > acum_b[0]
         hosp = self.TIE_BREAK == "hospedado"
+        return self._desempata(a, b, (acum_a[1], acum_a[2]) if hosp else (0, 0),
+                               (acum_b[1], acum_b[2]) if hosp else (0, 0))
+
+    def _pontas_em_ordem(self):
+        """Tips from best to worst, by the rule in _ganha."""
+        import functools
+        return sorted(self.tips, key=functools.cmp_to_key(
+            lambda x, y: -1 if self._ganha(x, y) else (1 if self._ganha(y, x) else 0)))
+
+    def _melhor_ponta(self):
+        """Best tip (rule in _ganha). Cost grows with the number of tips (few), not the height."""
+        best_tip = None
         for tip in self.tips:
-            score, pa, pb = self._acumulado(tip)
-            prio = (pa, pb) if hosp else (0, 0)
-            if score > best_score or (
-                score == best_score and self._desempata(tip, best_tip, prio, best_prio)
-            ):
-                best_score = score
+            if best_tip is None or self._ganha(tip, best_tip):
                 best_tip = tip
-                best_prio = prio
         return best_tip
 
     def _cadeia_ate(self, tip):
@@ -765,7 +820,7 @@ class Blockchain:
 
     def _acumular_linha(self, blk, ant):
         p, n = self._prioridade_do_bloco(blk)
-        return (ant[0] + peso_do_bloco(blk), ant[1] + p, ant[2] + n)
+        return (ant[0] + peso_do_bloco(blk), ant[1] + p, ant[2] + n, ant[3] + molde.peso_novo(blk))
 
     def _evicao(self):
         """Release old best-chain blocks from memory once they are safely on disk."""
@@ -976,6 +1031,7 @@ class Blockchain:
             "seeds_recentes": dict(state["seeds_recentes"]),
             "chaves_v2": dict(state["chaves_v2"]),
             "peso_total": state.get("peso_total", 0),
+            **({"template_weight_total": state["template_weight_total"]} if "template_weight_total" in state else {}),
             "muhash": state["muhash"].copy() if state["muhash"] is not None else None,
         }
 
@@ -1128,6 +1184,7 @@ class Blockchain:
             state["_height_sendo_processada"] = blk.get("height", i)
 
             self._checar_bloco(blk)
+            self._checar_molde(state, blk)
 
             velhos = self._abrir_estado(state, blk)
             for tx in blk.get("txs", []):
@@ -1198,6 +1255,23 @@ class Blockchain:
             if not isinstance(txs, list) or not txs:
                 raise RuntimeError("block without transactions")
 
+    @classmethod
+    def _unidade_do_bloco(cls, state, altura, ts):
+        """W = R << b for the block at the given height, from the state of the previous block."""
+        fase = get_phase_for_mined(state["total_mined"])
+        return molde.unidade(fase["range"], cls._bits_exigidos(state, fase, altura, ts))
+
+    @classmethod
+    def _checar_molde(cls, state, blk):
+        """From the template activation: the block declares the right W and orders its transactions by the rule."""
+        h = blk["height"]
+        if h <= 0 or not produtores.molde(h):
+            return
+        if blk.get("weight_unit") != cls._unidade_do_bloco(state, h, blk.get("timestamp", 0)):
+            raise RuntimeError("weight_unit does not match the difficulty of this block")
+        if not molde.ordem_valida(blk):
+            raise RuntimeError("transactions are not in the block template order")
+
     @staticmethod
     def _checar_produtor(blk):
         """A valid producer is required from the activation height."""
@@ -1241,6 +1315,9 @@ class Blockchain:
         """End of a block's own effects: producer eligibility and the chain weight up to it."""
         produtores.registrar_bloco(state["prod_last"], blk["height"], blk.get("timestamp", 0), blk.get("producer"), blk.get("txs", []))
         state["peso_total"] = state.get("peso_total", 0) + peso_do_bloco(blk)
+        if produtores.molde(blk["height"]):
+            # weight by the template rule, accumulated from genesis (each block before the activation weighs 1)
+            state["template_weight_total"] = state.get("template_weight_total", blk["height"]) + molde.peso_novo(blk)
 
     def _apply_tx(self, state, tx, prev_hash, block_ts):
         """Validate one transaction against the state and apply it."""
@@ -1334,6 +1411,17 @@ class Blockchain:
                 if not isinstance(ref, str) or ref not in state["recent"]:
                     raise RuntimeError("ref is not one of the recent blocks of this chain")
                 base_hash = ref
+            # from the template activation every mint2 says which block it was mined for and the seed is
+            # computed over that template id; before it the fields do not exist
+            if produtores.molde(altura_bloco) and t == "mint2":
+                if not molde.campos_validos(tx):
+                    raise RuntimeError("mint2 must carry the block template (ref, template_height, template_producer, commons_root)")
+                recentes = state["recent"]
+                if tx["template_height"] != altura_bloco - (len(recentes) - recentes.index(ref)) + 1:
+                    raise RuntimeError("template height does not match its parent")
+                base_hash = molde.molde_id_hex(tx)
+            elif molde.tem_algum_campo(tx):
+                raise RuntimeError("block template fields not allowed before activation height")
             if usa_ref and tx.get("seed") in state["seeds_recentes"]:
                 raise RuntimeError("seed already used in the recent window")
 
@@ -1585,6 +1673,7 @@ class Blockchain:
             novo["_height_sendo_processada"] = block.height
             block_ts = raw.get("timestamp", 0)
             self._checar_bloco(raw)
+            self._checar_molde(novo, raw)
             velhos = self._abrir_estado(novo, raw)
             for tx in raw.get("txs", []):
                 self._apply_tx(novo, tx, parent_hash, block_ts)
@@ -1630,7 +1719,24 @@ class Blockchain:
             espaco = (regras_v2.MAX_BLOCK_BYTES_V2 if v22 else MAX_BLOCK_BYTES) - self.FOLGA_CABECALHO_BYTES
             ocupado = 0
 
+            peso_unidade = None
+            com_molde = produtores.molde(next_height)
+            if com_molde:
+                # the ordinary transactions of the template published for this parent (the wins were mined
+                # on it), then the wins in rule order
+                peso_unidade = self._unidade_do_bloco(self._state, next_height, timestamp)
+                prod_bloco = producer_wallet.address if producer_wallet is not None else producer
+                vitorias = [t for t in candidate_txs if molde.eh_vitoria(t)]
+                comuns_cand = [t for t in candidate_txs if not molde.eh_vitoria(t)]
+                salvo = self.__dict__.get("_molde_atual")
+                if vitorias and salvo and salvo["ref"] == parent["hash"] and salvo["template_producer"] == prod_bloco:
+                    comuns_cand = list(salvo["txs"])
+                candidate_txs = comuns_cand + vitorias
+
+            _vitorias_ordenadas = False
             for tx in candidate_txs:
+                if com_molde and molde.eh_vitoria(tx) and not _vitorias_ordenadas:
+                    break
                 if len(accepted) >= MAX_TXS_PER_BLOCK:
                     break
                 try:
@@ -1647,6 +1753,28 @@ class Blockchain:
                 except Exception as e:
                     rejected.append((tx, str(e)))
 
+            if com_molde:
+                cabeca = {"prev_hash": parent["hash"], "height": next_height, "producer": prod_bloco}
+                raiz = molde.raiz_comuns(accepted)
+                fila = sorted((t for t in candidate_txs if molde.eh_vitoria(t)),
+                              key=lambda t: molde.chave_ordem(t, cabeca, raiz))
+                for tx in fila:
+                    if len(accepted) >= MAX_TXS_PER_BLOCK:
+                        break
+                    try:
+                        tamanho = len(json.dumps(tx)) + 2
+                    except (TypeError, ValueError) as e:
+                        rejected.append((tx, str(e)))
+                        continue
+                    if ocupado + tamanho > espaco:
+                        break
+                    try:
+                        self._apply_tx(working_state, tx, parent["hash"], timestamp)
+                        accepted.append(tx)
+                        ocupado += tamanho
+                    except Exception as e:
+                        rejected.append((tx, str(e)))
+
             if not accepted:
                 return None, rejected
 
@@ -1659,6 +1787,10 @@ class Blockchain:
 
             produtores.registrar_bloco(working_state["prod_last"], next_height, timestamp, producer, accepted)
             working_state["peso_total"] += peso_do_bloco({"txs": accepted})
+            if com_molde:
+                working_state["template_weight_total"] = working_state.get("template_weight_total", next_height) + molde.peso_novo(
+                    {"height": next_height, "prev_hash": parent["hash"], "producer": producer,
+                     "weight_unit": peso_unidade, "txs": accepted})
 
             state_root = None
             if v22:
@@ -1674,6 +1806,7 @@ class Blockchain:
                 producer=producer,
                 producer_pub=producer_pub,
                 state_root=state_root,
+                peso_unidade=peso_unidade,
             )
 
             block.mine()
@@ -1707,6 +1840,53 @@ class Blockchain:
 
             return block, rejected
 
+
+    PRODUTOR_SEM_CHAVE = "AMEIXA" + "0" * 40   # node without a producer key: the win pays but does not weigh
+
+    def molde_para_mineracao(self, producer, candidatos):
+        """Template of the next height, fixed while the tip stays the same: parent, height, producer and
+        the ordinary transactions (validated in order on the current state, up to half the block space,
+        leaving room for the wins). None before the template activation."""
+        with self.lock:
+            parent = self.tip()
+            altura = parent["height"] + 1
+            if not produtores.molde(altura):
+                return None
+            producer = producer or self.PRODUTOR_SEM_CHAVE
+            m = self.__dict__.get("_molde_atual")
+            if m and m["ref"] == parent["hash"] and m["template_producer"] == producer:
+                return m
+            if self._state_tip_hash != parent["hash"]:
+                self._state = self._build_state_from_chain(
+                    self.get_best_chain(), enforce_genesis_pin=getattr(self, "_enforce_genesis_pin", True))
+                self._state_tip_hash = parent["hash"]
+            trabalho = self._copy_state(self._state)
+            trabalho["_height_sendo_processada"] = altura
+            if produtores.v22(altura):
+                estado_v22.iniciar(trabalho)
+            agora = max(int(time.time()), self._mediana_do_ramo(parent["hash"]) + 1)
+            espaco = (regras_v2.MAX_BLOCK_BYTES_V2 // 2) if produtores.v22(altura) else (MAX_BLOCK_BYTES // 2)
+            ocupado, txs = 0, []
+            for tx in candidatos or ():
+                if molde.eh_vitoria(tx) or not isinstance(tx, dict):
+                    continue
+                if len(txs) >= MAX_TXS_PER_BLOCK // 2:
+                    break
+                try:
+                    tamanho = len(json.dumps(tx)) + 2
+                    if ocupado + tamanho > espaco:
+                        break
+                    self._apply_tx(trabalho, tx, parent["hash"], agora)
+                except Exception:
+                    continue
+                txs.append(tx)
+                ocupado += tamanho
+            raiz = molde.raiz_comuns(txs)
+            m = {"ref": parent["hash"], "template_height": altura, "template_producer": producer, "commons_root": raiz,
+                 "txs": txs, "wtxids": [regras_v2.wtxid(t) for t in txs],
+                 "template_id": molde.molde_id(parent["hash"], altura, producer, raiz).hex()}
+            self._molde_atual = m
+            return m
 
     def _gastar_verificacoes(self, n):
         """Signature-check budget for validating rejected side blocks."""

@@ -43,11 +43,12 @@ class Armazem:
         db.execute("PRAGMA synchronous=NORMAL")
         db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
         cols = {r[1]: (r[2] or "").upper() for r in db.execute("PRAGMA table_info(bloco)")}
-        if cols and cols.get("a0") != "TEXT":
+        # a3: the weight by the block template rule; an index without it is rebuilt too
+        if cols and (cols.get("a0") != "TEXT" or cols.get("a3") != "TEXT"):
             db.execute("DROP TABLE bloco")
             db.execute("DELETE FROM meta")
         db.execute("CREATE TABLE IF NOT EXISTS bloco (altura INTEGER PRIMARY KEY, hash TEXT NOT NULL, "
-                   "off INTEGER NOT NULL, a0 TEXT NOT NULL, a1 INTEGER NOT NULL, a2 INTEGER NOT NULL)")
+                   "off INTEGER NOT NULL, a0 TEXT NOT NULL, a1 INTEGER NOT NULL, a2 INTEGER NOT NULL, a3 TEXT NOT NULL)")
         db.execute("CREATE INDEX IF NOT EXISTS bloco_hash ON bloco (hash)")
         db.execute("SELECT count(*) FROM meta").fetchone()
         return db
@@ -83,8 +84,8 @@ class Armazem:
 
     def acum_de(self, h):
         with self._lock:
-            r = self._db.execute("SELECT a0, a1, a2 FROM bloco WHERE hash=?", (h,)).fetchone()
-        return (int(r[0]), r[1], r[2]) if r else None
+            r = self._db.execute("SELECT a0, a1, a2, a3 FROM bloco WHERE hash=?", (h,)).fetchone()
+        return (int(r[0]), r[1], r[2], int(r[3])) if r else None
 
     def _posicao(self, altura):
         with self._lock:
@@ -130,8 +131,8 @@ class Armazem:
             self._db.execute("BEGIN")
             try:
                 self._db.executemany(
-                    "INSERT OR REPLACE INTO bloco VALUES (?, ?, ?, ?, ?, ?)",
-                    [(a, h, o, str(ac[0]), ac[1], ac[2]) for a, h, o, ac in linhas])
+                    "INSERT OR REPLACE INTO bloco VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [(a, h, o, str(ac[0]), ac[1], ac[2], str(ac[3])) for a, h, o, ac in linhas])
                 self._db.execute("INSERT OR REPLACE INTO meta VALUES ('tam', ?)", (str(tamanho_arquivo),))
                 self._db.execute("COMMIT")
             except BaseException:
@@ -187,7 +188,7 @@ class Armazem:
                 self._db.execute("ROLLBACK")
                 raise
             lote = []
-            ac = (0, 0, 0)
+            ac = (0, 0, 0, 0)
             altura = 0
             off = 0
             ultimo_hash = None

@@ -2,10 +2,13 @@
 
     block weight = 1 + sum over each mint of PESO_POR_CHAMADA * 2**z
 
-where z is the number of leading zero bits of the mint seed. The seed is bound
-to the previous block hash, so work cannot be copied to another chain. A chain
-overtakes another only by spending equivalent hashing work. Weight depends only
+where z is the number of leading zero bits of the mint seed. Weight depends only
 on block content and does not affect block validity.
+
+From the block template activation (producers.MOLDE_A_PARTIR_DA_ALTURA), when both
+compared tips are at or above it, the comparison uses the template weight instead
+(ledger/template.py): each win is bound to the template of its block and weighs
+W = R << b only in that block.
 """
 
 # SHA-256 operations inside one call of the memory-hard hash.

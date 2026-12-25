@@ -204,7 +204,21 @@ def _info_valida(info):
     return isinstance(info, dict) and isinstance(info.get("prev_hash"), str) and isinstance(info.get("pow_bits"), int)
 
 
-_CAMPOS_DA_REGRA = ("prev_hash", "pow_bits", "phase", "range", "ref_slack_bits", "recent_bits", "recent")
+_CAMPOS_DA_REGRA = ("prev_hash", "pow_bits", "phase", "range", "ref_slack_bits", "recent_bits", "recent", "template")
+
+
+def _molde_de(info):
+    """The block template of the next block, with its id recomputed here; None if
+    there is none or the id does not match its fields."""
+    from ledger import template as molde
+    m = info.get("template") if isinstance(info, dict) else None
+    if not isinstance(m, dict) or not molde.campos_validos(m):
+        return None
+    try:
+        id_hex = molde.molde_id_hex(m)
+    except (ValueError, KeyError):
+        return None
+    return dict(m, id_hex=id_hex) if id_hex == m.get("template_id") else None
 
 
 def _regras_mudaram(a, b):
@@ -217,6 +231,9 @@ def _tentar(no, endereco, numero, info):
     Returns ("win", content to sign, info) or ("lose", drawn number, info)."""
     cur = info
     base, bits_base, fase_base = cur["prev_hash"], cur["pow_bits"], cur["phase"]
+    molde_ = _molde_de(cur)
+    if molde_:
+        base = molde_["ref"]
 
     def bits(p):
         if not (p.get("window") and p["phase"] == fase_base):
@@ -235,7 +252,7 @@ def _tentar(no, endereco, numero, info):
     nonce = random.randrange(2 ** 31)
     checado = time.monotonic()
     while True:
-        dados = base + endereco + json.dumps([numero]) + str(nonce)
+        dados = (molde_["id_hex"] if molde_ else base) + endereco + json.dumps([numero]) + str(nonce)
         seed = memory_hard_hexdigest(dados.encode())
         if int(seed, 16) < alvo:
             sorteado = sorteio_do_seed(seed, {"phase": cur["phase"], "range": cur["range"]})
@@ -254,11 +271,17 @@ def _tentar(no, endereco, numero, info):
                             "seed": seed, "nonce": str(nonce)}
                 if cur.get("recycled") is True:
                     conteudo["recycled"] = True
-                if cur.get("window"):
+                if molde_:
+                    conteudo.update({k: molde_[k] for k in ("ref", "template_height", "template_producer", "commons_root")})
+                elif cur.get("window"):
                     conteudo["ref"] = base
                 return "win", conteudo, cur
             if not base_ok:
                 base, bits_base, fase_base = cur["prev_hash"], cur["pow_bits"], cur["phase"]
+            if cur.get("template") or molde_:
+                molde_ = _molde_de(cur)
+                if molde_:
+                    base = molde_["ref"]
             if not 1 <= numero <= cur["range"]:
                 return "lose", None, cur
             alvo = 1 << (256 - bits(cur))
@@ -273,6 +296,11 @@ def _tentar(no, endereco, numero, info):
                 cur = novo
                 if not (cur.get("window") and base in cur.get("recent", [])):
                     base, bits_base, fase_base = cur["prev_hash"], cur["pow_bits"], cur["phase"]
+                novo_molde = _molde_de(cur)
+                if (novo_molde or molde_) and (not molde_ or not novo_molde or novo_molde["id_hex"] != molde_["id_hex"]):
+                    molde_ = novo_molde
+                    if molde_:
+                        base, bits_base, fase_base = molde_["ref"], cur["pow_bits"], cur["phase"]
                 alvo = 1 << (256 - bits(cur))
                 if not 1 <= numero <= cur["range"]:
                     return "lose", None, cur

@@ -21,7 +21,7 @@ MAX_BLOCK_BYTES_V2 = 1024 * 1024
 
 _NUCLEO_TRANSFER2 = ("type", "src", "dst", "amount", "nonce")
 _NUCLEO_MINT2 = ("type", "dst", "amount", "numbers", "seed", "nonce")
-_MINT2_OPCIONAIS = ("host", "recycled", "ref")
+_MINT2_OPCIONAIS = ("host", "recycled", "ref", "template_height", "template_producer", "commons_root")   # the last 3: block template
 _DIA = frozenset({"ec_sig", "ml_sig"})
 _REGISTRO = frozenset({"ec_pub", "ml_pub", "h_rescue"})
 _RESGATE = frozenset({"slh_pub", "slh_sig", "h_daily"})
@@ -112,6 +112,10 @@ def canonica(tx) -> bool:
                 return False
             if "ref" in tx and not (isinstance(tx["ref"], str) and _RE_HASH.fullmatch(tx["ref"])):
                 return False
+            if any(k in tx for k in ("template_height", "template_producer", "commons_root")):
+                from ledger import template as molde
+                if not molde.campos_validos(tx):
+                    return False
         for k in auth:
             if k in _B64:
                 if pq.b64d(tx[k], _B64[k]) is None:

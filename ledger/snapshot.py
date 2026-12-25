@@ -33,8 +33,10 @@ def montar(state, altura, block_hash):
         r = estado_v22.registro(state, addr)
         if r is not None:
             contas.append(json.loads(r))
-    return {"height": altura, "hash": block_hash,
-            "global": {k: state[k] for k in estado_v22._CAMPOS_GLOBAIS}, "accounts": contas}
+    glob = {k: state[k] for k in estado_v22._CAMPOS_GLOBAIS}
+    if "template_weight_total" in state:
+        glob["template_weight_total"] = state["template_weight_total"]
+    return {"height": altura, "hash": block_hash, "global": glob, "accounts": contas}
 
 
 def guardar(state, altura, block_hash, pasta=None):
@@ -145,7 +147,9 @@ def importar(retrato, cabecalho, estado_vazio, fim_de_bloco):
         raise ValueError("snapshot does not belong to this header")
     contas = retrato.get("accounts")
     g = retrato.get("global")
-    if not isinstance(contas, list) or not isinstance(g, dict) or set(g) != set(estado_v22._CAMPOS_GLOBAIS):
+    from ledger import producers as produtores
+    campos = set(estado_v22._CAMPOS_GLOBAIS) | ({"template_weight_total"} if produtores.molde(altura) else set())
+    if not isinstance(contas, list) or not isinstance(g, dict) or set(g) != campos:
         raise ValueError("malformed snapshot")
     state = estado_vazio()
     mh = MuHash3072()
@@ -170,7 +174,8 @@ def importar(retrato, cabecalho, estado_vazio, fim_de_bloco):
             raise ValueError("account record is not canonical")
         mh.insert(r)
     try:
-        for k in ("total_emitted", "total_mined", "fee_pool_micro", "recycled_available", "peso_total"):
+        for k in ("total_emitted", "total_mined", "fee_pool_micro", "recycled_available", "peso_total") + (
+                ("template_weight_total",) if "template_weight_total" in g else ()):
             if not _int(g[k]) or g[k] < 0:
                 raise ValueError(k)
             state[k] = g[k]
@@ -203,6 +208,13 @@ def cabecalhos_com_peso(genese, cabecalhos, r):
     if not out or resto < 1:
         raise ValueError("snapshot weight does not fit the headers")
     out[-1]["weight"] = resto
+    if "template_weight_total" in r["global"]:
+        # same for the weight of the block template rule: 1 per block before its
+        # activation, so what the prefix weighs above that goes on the base header too
+        resto_novo = r["global"]["template_weight_total"] - (len(out) - 1) - 1
+        if resto_novo < 1:
+            raise ValueError("snapshot weight does not fit the headers")
+        out[-1]["template_weight"] = resto_novo
     return out
 
 

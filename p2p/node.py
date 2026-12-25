@@ -797,6 +797,17 @@ class P2PNode:
                     return _recusa("ref_fora_da_janela", benigno=True)
                 prev_hash = ref
                 bits = self.chain.bits_da_vitoria(ref, fase, bits)
+            # block template: the seed comes from the template id, and the template must be recent
+            from ledger import template as _molde, producers as _prod
+            _prox = self.chain.tip()["height"] + 1
+            if _prod.molde(_prox) and tx.get("type") == "mint2":
+                if not _molde.campos_validos(tx) or tx["ref"] not in recentes:
+                    return _recusa("molde_invalido", benigno=True)
+                if tx["template_height"] != _prox - (len(recentes) - list(recentes).index(tx["ref"])) + 1:
+                    return _recusa("molde_invalido", benigno=True)
+                prev_hash = _molde.molde_id_hex(tx)
+            elif _molde.tem_algum_campo(tx):
+                return _recusa("molde_antes_da_ativacao")
             if janela and tx.get("seed") in seeds_usadas:
                 return _recusa("seed_ja_usada", benigno=True)
             n = tx["numbers"][0]

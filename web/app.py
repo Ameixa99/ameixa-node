@@ -490,8 +490,31 @@ def mining_info(request: Request):
         payload["v22"] = True
         payload["v2_only_wins"] = produtores.so_v2_recebe_vitoria(proxima)
         payload["daily_off"] = produtores.ml_dsa_desligado(proxima)
+    m = _molde_publico(proxima)
+    if m is not None:
+        payload["template"] = m
     em_cache["t"], em_cache["payload"] = agora_m, payload
     return payload
+
+
+def _molde_publico(proxima):
+    """Template of the next height, signed by this node's producer key: a win mined on it only weighs in a
+    block of this producer with these same ordinary transactions."""
+    from ledger import template as _molde
+    if not produtores.molde(proxima):
+        return None
+    try:
+        pool = sorted(mempool.all().items(), key=lambda it: (it[1]["added_at"], it[0]))
+        m = chain.molde_para_mineracao(PRODUCER_ADDRESS, [w["tx"] for _t, w in pool])
+    except Exception:
+        return None
+    if m is None:
+        return None
+    if PRODUCER_WALLET is not None and "template_sig" not in m:
+        m["template_pub"] = PRODUCER_WALLET.pub_hex()
+        m["template_sig"] = _molde.assinar(PRODUCER_WALLET.signing_key, bytes.fromhex(m["template_id"]))
+    return {k: m[k] for k in ("ref", "template_height", "template_producer", "commons_root", "template_id", "template_pub", "template_sig")
+            if k in m}
 
 
 @app.get("/api/v1/block/{h}")
