@@ -358,14 +358,15 @@ print("10) the two eras")
 # old branch: forks before the activation with a very lucky win (high z) under the old rule
 A0 = ch.get_best_chain()[H - 3]["hash"]
 bA = bits_para(A0)
-nonce = 0
-melhor = None
+_rival = ch.get_best_chain()[H - 2]
+_z_rival = max([256 - int(t["seed"], 16).bit_length() for t in _rival.get("txs", []) if t.get("type") in ("mint", "mint2")] or [0])
 k = chave()
-for nonce in range(60000):
+nonce = 0
+while True:
     seed = hashlib.sha256((A0 + k.address + json.dumps([1]) + str(nonce)).encode()).hexdigest()
-    if phases.sorteio_do_seed(seed, P[0]) == 1 and (melhor is None or int(seed, 16) < int(melhor[1], 16)):
-        melhor = (k, seed, nonce)
-k, seed, nonce = melhor
+    if phases.sorteio_do_seed(seed, P[0]) == 1 and 256 - int(seed, 16).bit_length() > _z_rival + 1:
+        break
+    nonce += 1
 sorte = regras_v2.montar(k, {"type": "mint2", "dst": k.address, "amount": 1, "numbers": [1], "seed": seed,
                              "nonce": str(nonce)}, False)
 lado = [montar(A0, P2, [transf(A0), sorte])]
@@ -436,6 +437,57 @@ s_alto = n_ - int(mp["template_sig"][64:], 16)
 ruins["high s"] = dict(mp, template_sig=mp["template_sig"][:64] + format(s_alto, "064x"))
 for nome, mm in ruins.items():
     checa("refused: " + nome, not molde.conferir_assinatura(mm))
+
+print("13) snapshot, pruning and the same template weight")
+import protocol
+from ledger import snapshot as retrato
+from ledger.chain import Blockchain
+from tools import prune_history as podar_historico
+retrato.POR_PAGINA = 1000
+cad = ch.get_best_chain()
+hb = cad[-1]["height"] - 3
+checa("pruning base above the activation, with weighing wins below it",
+      hb >= H and any(molde.vitorias_que_pesam(b) for b in cad[H:hb + 1]))
+ponta, acum, mp_ = ch.tip()["hash"], ch._acumulado(ch.tip()["hash"]), ch._melhor_ponta()
+est = ch._copy_state(ch._state)
+protocol.CHECKPOINTS[hb] = cad[hb]["hash"]
+retrato.INTERVALO = hb          # the node keeps the snapshot of this height when it rebuilds the chain
+ch._arm.fechar()
+_c = Blockchain(enforce_genesis_pin=False)
+_c._arm.fechar()
+base, texto = podar_historico.podar(margem=3, conferir_genese=False)
+checa("pruned up to the checkpoint snapshot", base == hb, texto)
+linhas = [json.loads(x) for x in open("ledger/blocks.jsonl") if x.strip()]
+cab_base = [b for b in linhas if b.get("pruned")][-1]
+checa("the base header carries the template weight of the prefix",
+      cab_base["height"] == hb and cab_base.get("template_weight", 0) > 1)
+ch2 = Blockchain(enforce_genesis_pin=False)
+a2 = ch2._acumulado(ch2.tip()["hash"])
+checa("after pruning: same tip, same template weight and same tip choice",
+      ch2.tip()["hash"] == ponta and a2[3] == acum[3] and a2[0] == acum[0] and ch2._melhor_ponta() == ponta)
+checa("after pruning: same state (template_weight_total included)",
+      ch2._state["balances"] == est["balances"] and ch2._state["nonces"] == est["nonces"]
+      and ch2._state.get("template_weight_total") == est.get("template_weight_total"))
+ch2._arm.fechar()
+for campo, nome in (("template_weight", "template weight"), ("weight", "previous weight")):
+    l2 = [dict(b) for b in linhas]
+    for b in l2:
+        if b.get("pruned") and b["height"] == hb:
+            b[campo] += 1000
+    with open("ledger/blocks.jsonl", "w") as f_:
+        f_.write("\n".join(json.dumps(b) for b in l2) + "\n")
+    for arq in os.listdir("ledger"):
+        if arq.startswith("blocks.jsonl.") or arq.startswith("blocks.db"):
+            os.remove(os.path.join("ledger", arq))
+    try:
+        ch3 = Blockchain(enforce_genesis_pin=False)
+        ok_ = ch3.tip()["height"] < hb
+        ch3._arm.fechar()
+        checa("%s inflated in a stored header: chain refused" % nome, ok_)
+    except Exception as e:
+        checa("%s inflated in a stored header: chain refused" % nome, "weight" in str(e), e)
+with open("ledger/blocks.jsonl", "w") as f_:
+    f_.write("\n".join(json.dumps(b) for b in linhas) + "\n")
 
 print("RESULT:", "all OK" if not FALHAS else f"FAILURES: {FALHAS}")
 sys.exit(1 if FALHAS else 0)

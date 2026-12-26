@@ -1118,15 +1118,17 @@ class Blockchain:
         _tss = collections.deque(maxlen=MTP_JANELA)
         base = None
         peso_prefixo = 0
+        peso_prefixo_novo = 0   # the same for the template weight
         for i, blk in enumerate(chain):
 
             podado = blk.get("pruned") is True
             if podado and (i == 0 or (i > 1 and chain[i - 1].get("pruned") is not True)):
                 raise RuntimeError(f"pruned header at position {i} outside the base prefix")
             if not podado and base is not None and state.get("_base") is None:
-                state = self._estado_da_base(base, ate_checkpoint, peso_prefixo)
+                state = self._estado_da_base(base, ate_checkpoint, peso_prefixo, peso_prefixo_novo)
             if base is None or podado:
                 peso_prefixo += peso_do_bloco(blk)
+                peso_prefixo_novo += molde.peso_novo(blk)
 
             if podado:
                 if not cabecalho_com_campos_conhecidos(blk):
@@ -1200,12 +1202,12 @@ class Blockchain:
             _tss.append(blk.get("timestamp", 0))
 
         if base is not None and state.get("_base") is None:
-            state = self._estado_da_base(base, ate_checkpoint, peso_prefixo)
+            state = self._estado_da_base(base, ate_checkpoint, peso_prefixo, peso_prefixo_novo)
         return state
 
     _cache_base = {}
 
-    def _estado_da_base(self, cabecalho, ate_checkpoint, peso_prefixo):
+    def _estado_da_base(self, cabecalho, ate_checkpoint, peso_prefixo, peso_prefixo_novo=None):
         """State at the local base (the node started from a verified snapshot instead of replaying
         history below it). The snapshot must match the state_root of the base header."""
         h = cabecalho["hash"]
@@ -1221,6 +1223,10 @@ class Blockchain:
         st = self._copy_state(self._cache_base["estado"])
         if st["peso_total"] != peso_prefixo:
             raise RuntimeError("stored headers do not carry the weight committed by the base snapshot")
+        # template weight: the snapshot's from the activation on, 1 per block before it
+        novo = st.get("template_weight_total", cabecalho["height"] + 1)
+        if peso_prefixo_novo is not None and novo != peso_prefixo_novo:
+            raise RuntimeError("stored headers do not carry the template weight committed by the base snapshot")
         st["_assume_valido_ate"] = ate_checkpoint
         st["_base"] = cabecalho["height"]
         return st
