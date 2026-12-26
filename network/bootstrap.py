@@ -21,6 +21,7 @@ def _apagar_base():
     except OSError:
         pass
 from ledger.weight import peso_do_bloco
+from ledger import template as molde, producers as produtores
 from ledger.limits import bloco_com_campos_conhecidos
 import ipaddress
 import time
@@ -124,6 +125,18 @@ def cadeia_vence(blocks, atual):
     """True if `blocks` beats `atual` by the consensus rule."""
     if atual is None:
         return True
+    outra = atual[1]
+    if produtores.molde(blocks[-1].get("height", 0)) and produtores.molde(outra[-1].get("height", 0)):
+        # both tips at or above the template activation: the same rule as Blockchain._ganha
+        n, n_atual = sum(map(molde.peso_novo, blocks)), sum(map(molde.peso_novo, outra))
+        if n != n_atual:
+            return n > n_atual
+        comum = 0
+        while comum < min(len(blocks), len(outra)) and blocks[comum]["hash"] == outra[comum]["hash"]:
+            comum += 1
+        s, s_atual = (min((x for x in map(molde.menor_semente, c[comum:]) if x is not None), default=None)
+                      for c in (blocks, outra))
+        return s is not None and (s_atual is None or s < s_atual)     # no weighing win: the first one stays
     w, w_atual = trabalho_da_cadeia(blocks), atual[0]
     if w != w_atual:
         return w > w_atual
@@ -169,7 +182,8 @@ def bootstrap_from_peers(peers):
                     or altura > MAX_ALTURA_BOOTSTRAP or not isinstance(hh, str)):
                 continue
             chave = (altura, hh)
-            w = data.get("work")
+            # from the template activation the claim that orders the candidates is the template weight
+            w = data.get("template_work") if produtores.molde(altura) else data.get("work")
             trabalho_anunciado[chave] = max(
                 trabalho_anunciado.get(chave, 0),
                 w if isinstance(w, int) and not isinstance(w, bool) and w >= 0 else 0)

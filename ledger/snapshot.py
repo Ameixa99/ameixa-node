@@ -203,7 +203,7 @@ def cabecalhos_com_peso(genese, cabecalhos, r):
     """Headers as a node keeps them below its base: the weight of the whole prefix (committed by
     the snapshot as peso_total) goes on the base header, 1 on every other header."""
     from ledger.weight import peso_do_bloco
-    out = [{k: v for k, v in c.items() if k != "weight"} for c in cabecalhos]
+    out = [{k: v for k, v in c.items() if k not in ("weight", "template_weight")} for c in cabecalhos]
     resto = r["global"]["peso_total"] - peso_do_bloco(genese) - (len(out) - 1)
     if not out or resto < 1:
         raise ValueError("snapshot weight does not fit the headers")

@@ -531,7 +531,16 @@ def api_block(h: int, request: Request):
 def api_blocks(request: Request):
     if not check_rate_limit("/api/v1/blocks", request.client.host):
         return JSONResponse(status_code=429, content={"error": "rate limited"})
-    return {"blocks": chain.get_best_chain()[-50:]}
+    # the last 50, or fewer if they exceed MAX_BYTES_POR_LOTE (always at least the tip)
+    cadeia = chain.get_best_chain()
+    saida, usado = [], 0
+    for h in range(len(cadeia) - 1, max(-1, len(cadeia) - 51), -1):
+        blk = cadeia[h]
+        usado += len(json.dumps(blk))
+        if saida and usado > MAX_BYTES_POR_LOTE:
+            break
+        saida.append(blk)
+    return {"blocks": saida[::-1]}
 
 
 @app.get("/api/v1/mempool")
@@ -752,22 +761,32 @@ TRANSACTIONS_BLOCOS_MAXIMO = 100
 
 @app.get("/api/v1/transactions")
 def api_transactions(request: Request, from_height: int = 0, blocks: int = TRANSACTIONS_BLOCOS_MAXIMO):
-    """Every transaction in the blocks from `from_height` on (up to 100 blocks per call), with its block
-    hash and confirmations: lets a service follow deposits block by block instead of polling addresses."""
+    """Every transaction in the blocks from `from_height` on (up to 100 blocks or about 6 MB per call,
+    whichever comes first; always at least one block), with its block hash and confirmations: lets a
+    service follow deposits block by block instead of polling addresses. The next call starts at
+    `next_height`. A node that does not keep the transactions of those blocks answers 404 "pruned"."""
     if not check_rate_limit("/api/v1/transactions", request.client.host):
         return JSONResponse(status_code=429, content={"error": "rate limited"})
     cadeia = chain.get_best_chain()
     topo = len(cadeia) - 1
     inicio = max(0, from_height)
     fim = min(topo, inicio + max(1, min(blocks, TRANSACTIONS_BLOCOS_MAXIMO)) - 1)
-    itens = []
+    itens, usado, proximo = [], 0, inicio
     for h in range(inicio, fim + 1):
         blk = cadeia[h]
+        if blk.get("pruned") is True:
+            if h > inicio:
+                break
+            return JSONResponse(status_code=404, content={"error": "pruned", "base": _base_local()})
+        usado += len(json.dumps(blk))
+        if h > inicio and usado > MAX_BYTES_POR_LOTE:
+            break
         for tx in blk.get("txs", []):
             itens.append({"txid": regras_v2.txid(tx), "height": h, "block_hash": blk["hash"],
                           "confirmations": topo - h + 1, "tx": tx})
-    return {"tip_height": topo, "from_height": inicio, "to_height": fim if inicio <= topo else None,
-            "next_height": fim + 1 if inicio <= topo else inicio, "transactions": itens}
+        proximo = h + 1
+    return {"tip_height": topo, "from_height": inicio, "to_height": proximo - 1 if inicio <= topo else None,
+            "next_height": proximo, "transactions": itens}
 
 
 @app.get("/p2p/peers")
@@ -804,12 +823,13 @@ def p2p_chain_head(request: Request):
         return JSONResponse(status_code=429, content={"error": "rate limited"})
     with chain.lock:
         tip = chain.tip()
-        trabalho = chain._acumulado(tip["hash"])[0]
+        acum = chain._acumulado(tip["hash"])
     return {
         "height": tip["height"],
         "hash": tip["hash"],
         "difficulty": tip.get("difficulty", 1),
-        "work": trabalho,
+        "work": acum[0],
+        "template_work": acum[3],
     }
 
 

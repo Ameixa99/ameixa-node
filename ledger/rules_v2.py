@@ -131,6 +131,15 @@ def dono(tx) -> str:
     return tx["src"] if tx["type"] == TRANSFER2 else tx["dst"]
 
 
+def _chaves_iguais(tx, registro):
+    try:
+        return (pq.b64d(tx["ec_pub"], pq.ECDSA_PUB_BYTES) == registro[0]
+                and pq.b64d(tx["ml_pub"], pq.MLDSA_PUB_BYTES) == registro[1]
+                and bytes.fromhex(tx["h_rescue"]) == registro[2])
+    except Exception:
+        return False
+
+
 def autorizar(tx, registro, altura):
     """Check that the owner authorized this transaction.
 
@@ -159,7 +168,11 @@ def autorizar(tx, registro, altura):
     if registro is None and not traz_chaves:
         raise RuntimeError("first daily spend must carry the public keys")
     if registro is not None and traz_chaves:
-        raise RuntimeError("public keys already registered for this address")
+        # from the template activation the same keys again are accepted (a spend and a win of the same
+        # new address in one block both carry them); different keys are still refused
+        if not (produtores.molde(altura) and _chaves_iguais(tx, registro)):
+            raise RuntimeError("public keys already registered for this address")
+        traz_chaves = False
     if traz_chaves:
         ec_pub = pq.b64d(tx["ec_pub"], pq.ECDSA_PUB_BYTES)
         ml_pub = pq.b64d(tx["ml_pub"], pq.MLDSA_PUB_BYTES)

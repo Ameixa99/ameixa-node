@@ -179,7 +179,11 @@ class _Vista:
 
 class Blockchain:
     """Block tree, best-chain selection and consensus state."""
+    # Recent best-chain blocks kept in memory (older ones are read from the file): at most this many
+    # blocks and this many bytes, whichever gives fewer blocks, never fewer than JANELA_QUENTE_MIN.
     JANELA_QUENTE = 2000
+    JANELA_QUENTE_BYTES = 64 * 1024 * 1024
+    JANELA_QUENTE_MIN = 64
     _arm = None
     ARQUIVO_ATIVO = True
     ARQUIVO_EM_DISCO = True
@@ -210,7 +214,7 @@ class Blockchain:
             raise RuntimeError("blocks.json empty")
         self.blocks = Blocos(self._arm)
 
-        ini = max(0, n_arq - self.JANELA_QUENTE)
+        ini = self._inicio_da_janela(n_arq)
         raw = list(self._arm.sequencia(ini, n_arq))
 
         prev = None
@@ -755,19 +759,39 @@ class Blockchain:
         return self._desempata(a, b, (acum_a[1], acum_a[2]) if hosp else (0, 0),
                                (acum_b[1], acum_b[2]) if hosp else (0, 0))
 
+    def _grupos_de_pontas(self):
+        """Tips at or above the template activation and tips below it. Inside each group the comparison
+        of _ganha is an order; between the groups the previous rule applies, only to the best of each, so
+        the result does not depend on the order in which the tips are read."""
+        novas, antigas = [], []
+        for t in self.tips:
+            (novas if produtores.molde(self.blocks[t]["height"]) else antigas).append(t)
+        return novas, antigas
+
+    def _melhor_do_grupo(self, grupo):
+        melhor = None
+        for t in sorted(grupo):
+            if melhor is None or self._ganha(t, melhor):
+                melhor = t
+        return melhor
+
     def _pontas_em_ordem(self):
-        """Tips from best to worst, by the rule in _ganha."""
+        """Tips from best to worst: each group by the rule in _ganha; the group of the best one first."""
         import functools
-        return sorted(self.tips, key=functools.cmp_to_key(
-            lambda x, y: -1 if self._ganha(x, y) else (1 if self._ganha(y, x) else 0)))
+        chave = functools.cmp_to_key(lambda x, y: -1 if self._ganha(x, y) else (1 if self._ganha(y, x) else 0))
+        novas, antigas = (sorted(g, key=chave) for g in self._grupos_de_pontas())
+        if novas and antigas and self._ganha(antigas[0], novas[0]):
+            return antigas + novas
+        return novas + antigas
 
     def _melhor_ponta(self):
-        """Best tip (rule in _ganha). Cost grows with the number of tips (few), not the height."""
-        best_tip = None
-        for tip in self.tips:
-            if best_tip is None or self._ganha(tip, best_tip):
-                best_tip = tip
-        return best_tip
+        """Best tip: the best of each group (_grupos_de_pontas) and, with both, the one that wins by the
+        previous rule. Cost grows with the number of tips (few), not the height."""
+        novas, antigas = self._grupos_de_pontas()
+        mn, ma = self._melhor_do_grupo(novas), self._melhor_do_grupo(antigas)
+        if mn is None or ma is None:
+            return mn if mn is not None else ma
+        return ma if self._ganha(ma, mn) else mn
 
     def _cadeia_ate(self, tip):
         cache = self.__dict__.get("_cc")
@@ -822,6 +846,26 @@ class Blockchain:
         p, n = self._prioridade_do_bloco(blk)
         return (ant[0] + peso_do_bloco(blk), ant[1] + p, ant[2] + n, ant[3] + molde.peso_novo(blk))
 
+    def _inicio_da_janela(self, n):
+        """First height of the in-memory window when the file holds `n` blocks of the best chain: at most
+        JANELA_QUENTE blocks and JANELA_QUENTE_BYTES bytes in the file (at least JANELA_QUENTE_MIN)."""
+        ini = max(0, n - self.JANELA_QUENTE)
+        fim_minimo = max(ini, n - self.JANELA_QUENTE_MIN)
+        if n <= 0 or self._arm is None:
+            return ini
+        ultimo = self._arm.posicao_de(n - 1)
+        if ultimo is None:
+            return ini
+        lo, hi = ini, fim_minimo      # lowest height with [height, n) inside the byte cap
+        while lo < hi:
+            meio = (lo + hi) // 2
+            p = self._arm.posicao_de(meio)
+            if p is not None and ultimo - p <= self.JANELA_QUENTE_BYTES:
+                hi = meio
+            else:
+                lo = meio + 1
+        return lo
+
     def _evicao(self):
         """Release old best-chain blocks from memory once they are safely on disk."""
         if self._arm is None or not isinstance(self.blocks, Blocos):
@@ -832,9 +876,12 @@ class Blockchain:
         if cc is None or not isinstance(cc[1], ListaCadeia):
             return
         lista = cc[1]
-        limite = min(n_arq, len(melhor)) - self.JANELA_QUENTE
+        limite = self._inicio_da_janela(min(n_arq, len(melhor)))
         if limite - lista.base < max(64, self.JANELA_QUENTE // 4):
-            return
+            # small batch: only worth evicting now if it already takes too many bytes
+            pa, pb = self._arm.posicao_de(lista.base), self._arm.posicao_de(limite)
+            if limite - lista.base < 1 or pa is None or pb is None or pb - pa < self.JANELA_QUENTE_BYTES // 4:
+                return
         memo = self.__dict__.get("_acum_memo", {})
         _base, q = lista._bq
         n = 0
