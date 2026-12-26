@@ -46,7 +46,7 @@ def dif_tempo(height):
 
 # Block template and weight by expected work: each win is bound to a template (parent, height,
 # producer, ordinary transactions) and only weighs in the block built from that template.
-MOLDE_A_PARTIR_DA_ALTURA = 10 ** 9
+MOLDE_A_PARTIR_DA_ALTURA = 1200
 
 
 def molde(height):
