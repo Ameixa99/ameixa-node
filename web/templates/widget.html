@@ -169,6 +169,10 @@
   <input type="number" id="sendAmount" min="0" step="0.000001" style="width:120px">
   <button id="btnSend">Send</button>
 </div>
+<div class="row" id="tipRow" style="display:none">
+  <span class="muted">Priority tip (optional):</span>
+  <input type="number" id="sendTip" min="0" step="0.000001" placeholder="0" style="width:120px">
+</div>
 <div class="row" id="sendResult"></div>
 
 {% if apoio_bitcoin %}
@@ -556,6 +560,13 @@ async function refreshBalance() {
   } catch (e) {
     document.getElementById('balance').textContent = 'error';
   }
+  refreshTipRow();
+}
+
+// the tip field appears only for AMEIXA1 wallets once the network accepts tips (from the last mining_info read)
+var gorjetaAtiva = false;
+function refreshTipRow() {
+  document.getElementById('tipRow').style.display = (carteiraV2 && gorjetaAtiva) ? '' : 'none';
 }
 
 document.getElementById('btnRefreshBalance').addEventListener('click', refreshBalance);
@@ -594,6 +605,22 @@ document.getElementById('btnSend').addEventListener('click', async () => {
     return;
   }
   const amountMicro = Number(amountMicroBig);
+  const tipStr = document.getElementById('tipRow').style.display === 'none' ? ''
+    : document.getElementById('sendTip').value.trim();
+  let tipMicro = 0;
+  if (tipStr !== '') {
+    const tp = tipStr.replace(',', '.').split('.');
+    if (!/^[0-9]+([.,][0-9]+)?$/.test(tipStr) || (tp[1] || '').length > 6) {
+      out.innerHTML = '<span class="err">Enter a valid tip, with at most 6 decimal places.</span>';
+      return;
+    }
+    const tipBig = BigInt(tp[0]) * 1000000n + BigInt(((tp[1] || '') + '000000').slice(0, 6));
+    if (tipBig > BigInt(Number.MAX_SAFE_INTEGER)) {
+      out.innerHTML = '<span class="err">That tip is too large.</span>';
+      return;
+    }
+    tipMicro = Number(tipBig);
+  }
 
   btn.disabled = true;
   try {
@@ -602,8 +629,9 @@ document.getElementById('btnSend').addEventListener('click', async () => {
 
     let tx;
     if (carteiraV2) {
-      tx = await assinarV2({ type: 'transfer2', src: address, dst: to, amount: amountMicro, nonce: nonce },
-                           await fetchMiningInfo());
+      const conteudo = { type: 'transfer2', src: address, dst: to, amount: amountMicro, nonce: nonce };
+      if (tipMicro > 0) conteudo.tip = tipMicro;
+      tx = await assinarV2(conteudo, await fetchMiningInfo());
     } else {
     const msgStr = `${address}->${to}:${amountMicro}:${nonce}`;
     const msgBytes = new TextEncoder().encode(msgStr);
@@ -627,6 +655,7 @@ document.getElementById('btnSend').addEventListener('click', async () => {
       out.innerHTML = '<span class="ok">Sent.</span>';
       document.getElementById('sendTo').value = '';
       document.getElementById('sendAmount').value = '';
+      document.getElementById('sendTip').value = '';
       await refreshBalance();
     } else {
       if (sent.body && sent.body.motivo === 'valor_minimo_endereco_novo') {
@@ -715,7 +744,9 @@ function moldeDe(info) {
 
 async function fetchMiningInfo() {
   const r = await fetch('/api/v1/mining_info');
-  return r.json();
+  const d = await r.json();
+  if (d && typeof d === 'object') { gorjetaAtiva = d.tip === true; refreshTipRow(); }
+  return d;
 }
 
 async function mine(info, numero) {

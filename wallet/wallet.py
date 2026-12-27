@@ -6,6 +6,7 @@ import os
 
 from ecdsa import SigningKey, SECP256k1, VerifyingKey
 
+from ledger import ecdsa_signer
 from ledger.crypto_lock import CRYPTO_LOCK
 from ledger.limits import normalizar_baixo_s
 
@@ -20,6 +21,7 @@ except OSError:
 class Wallet:
     def __init__(self, sk: SigningKey):
         self.signing_key = sk
+        self._assinador = ecdsa_signer.chave_privada(sk.privkey.secret_multiplier)
         with CRYPTO_LOCK:
             self.verifying_key = sk.verifying_key
             last_err = None
@@ -83,17 +85,8 @@ class Wallet:
 
 
     def sign(self, msg: bytes):
-        with CRYPTO_LOCK:
-            last_err = None
-            for _ in range(5):
-                try:
-                    sig = self.signing_key.sign_deterministic(msg)
-                except Exception as e:
-                    last_err = e
-                    continue
-                if len(sig) == 64:
-                    return normalizar_baixo_s(sig)
-            raise RuntimeError(f"failed to sign after retries: {last_err!r}")
+        """r || s over SHA-256(msg), RFC 6979 nonce, low s (ledger/ecdsa_signer.py)."""
+        return ecdsa_signer.assinar(self._assinador, msg)
 
 
     def pub_hex(self):

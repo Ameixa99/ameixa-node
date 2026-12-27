@@ -710,33 +710,37 @@ class Blockchain:
                 return a < b
         return tip < atual
 
-    def _menor_semente_dos_ramos(self, a, b):
-        """Lowest seed among the weighing wins of each branch, above the common ancestor of `a` and `b`."""
-        ma = mb = None
+    def _sementes_decidem(self, a, b):
+        """Breaks a tie between tips `a` and `b` by the seeds of the wins that weigh above the common ancestor.
+        The lowest seed that appears more times on one side than on the other decides (a win repeated in
+        sibling blocks cancels out); the side that has it wins. Returns True (a), False (b) or None (equal).
+        This equals comparing the whole sets of seeds of each tip, so it is an order."""
+        conta = collections.Counter()
         while a != b:
             ba, bb = self.blocks[a], self.blocks[b]
             if ba["height"] >= bb["height"]:
-                s_ = molde.menor_semente(ba)
-                if s_ is not None and (ma is None or s_ < ma):
-                    ma = s_
+                for s_ in molde.sementes(ba):
+                    conta[s_] += 1
                 if ba["height"] == 0:
                     break
                 a = ba["prev_hash"]
             else:
-                s_ = molde.menor_semente(bb)
-                if s_ is not None and (mb is None or s_ < mb):
-                    mb = s_
+                for s_ in molde.sementes(bb):
+                    conta[s_] -= 1
                 if bb["height"] == 0:
                     break
                 b = bb["prev_hash"]
-        return ma, mb
+        difere = [s_ for s_, n in conta.items() if n]
+        if not difere:
+            return None
+        return conta[min(difere)] > 0
 
     def _ganha(self, a, b):
         """True if tip `a` beats tip `b`.
 
-        With both tips at or above the template activation: higher template weight; then the lowest
-        seed among the weighing wins above the common ancestor; with no weighing win on either side,
-        the one that reached this node first. Otherwise the previous rule: accumulated work, host
+        With both tips at or above the template activation: higher template weight; then the seeds of
+        the weighing wins above the common ancestor (_sementes_decidem); when they are equal, the one
+        that reached this node first. Otherwise the previous rule: accumulated work, host
         priority, lowest hash."""
         if a == b:
             return False
@@ -745,9 +749,9 @@ class Blockchain:
         if produtores.molde(ha) and produtores.molde(hb):
             if acum_a[3] != acum_b[3]:
                 return acum_a[3] > acum_b[3]
-            sa, sb = self._menor_semente_dos_ramos(a, b)
-            if sa != sb:
-                return sa is not None and (sb is None or sa < sb)
+            decide = self._sementes_decidem(a, b)
+            if decide is not None:
+                return decide
             arrival = getattr(self, "_arrival", {})
             ca, cb = arrival.get(a, 1 << 60), arrival.get(b, 1 << 60)
             if ca != cb:
@@ -1641,6 +1645,10 @@ class Blockchain:
             if not isinstance(nonce, int) or isinstance(nonce, bool) or nonce < 0:
                 raise RuntimeError("invalid nonce type")
 
+            tip_micro = regras_v2.gorjeta(tx)
+            if "tip" in tx and (t != "transfer2" or not produtores.gorjeta(state.get("_height_sendo_processada", 0))):
+                raise RuntimeError("tip not allowed here")
+
             if t == "transfer":
                 with CRYPTO_LOCK:
                     derived = pubkey_to_address(tx["pub"])
@@ -1671,7 +1679,7 @@ class Blockchain:
             if nonce != expected_nonce:
                 raise RuntimeError("invalid nonce")
 
-            if balances.get(src, 0) < amount_micro:
+            if balances.get(src, 0) < amount_micro + tip_micro:
                 raise RuntimeError("insufficient funds")
 
             fee_bps = (ref_fase if v2 else get_phase_for_mined(state["total_mined"]))["fee_bps"]
@@ -1683,11 +1691,11 @@ class Blockchain:
                     raise RuntimeError("amount must be greater than the transfer fee")
             net_micro = amount_micro - fee_micro
 
-            balances[src] -= amount_micro
+            balances[src] -= amount_micro + tip_micro
             balances[dst] = balances.get(dst, 0) + net_micro
             nonces[src] = expected_nonce + 1
 
-            state["fee_pool_micro"] += fee_micro
+            state["fee_pool_micro"] += fee_micro + tip_micro
             while state["fee_pool_micro"] >= RECYCLE_THRESHOLD_MICRO:
                 state["fee_pool_micro"] -= RECYCLE_THRESHOLD_MICRO
                 state["recycled_available"] += 1

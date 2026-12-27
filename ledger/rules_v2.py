@@ -22,6 +22,7 @@ MAX_BLOCK_BYTES_V2 = 1024 * 1024
 _NUCLEO_TRANSFER2 = ("type", "src", "dst", "amount", "nonce")
 _NUCLEO_MINT2 = ("type", "dst", "amount", "numbers", "seed", "nonce")
 _MINT2_OPCIONAIS = ("host", "recycled", "ref", "template_height", "template_producer", "commons_root")   # the last 3: block template
+_TRANSFER2_OPCIONAIS = ("tip",)
 _DIA = frozenset({"ec_sig", "ml_sig"})
 _REGISTRO = frozenset({"ec_pub", "ml_pub", "h_rescue"})
 _RESGATE = frozenset({"slh_pub", "slh_sig", "h_daily"})
@@ -47,7 +48,7 @@ def endereco_valido(addr) -> bool:
 
 def _campos_nucleo(tx):
     if tx["type"] == TRANSFER2:
-        return list(_NUCLEO_TRANSFER2)
+        return list(_NUCLEO_TRANSFER2) + [k for k in _TRANSFER2_OPCIONAIS if k in tx]
     return list(_NUCLEO_MINT2) + [k for k in _MINT2_OPCIONAIS if k in tx]
 
 
@@ -94,6 +95,8 @@ def canonica(tx) -> bool:
                 return False
             if not _int(tx["amount"], 1) or not _int(tx["nonce"], 0):
                 return False
+            if "tip" in tx and not _int(tx["tip"], 1):
+                return False
         else:
             if auth not in (_DIA, _DIA | _REGISTRO, _RESGATE):
                 return False
@@ -125,6 +128,15 @@ def canonica(tx) -> bool:
         return True
     except Exception:
         return False
+
+
+def gorjeta(tx) -> int:
+    """Priority tip in micro-AMEIXA (0 when there is none)."""
+    if isinstance(tx, dict) and tx.get("type") == TRANSFER2:
+        v = tx.get("tip", 0)
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            return v
+    return 0
 
 
 def dono(tx) -> str:

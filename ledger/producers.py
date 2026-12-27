@@ -52,6 +52,15 @@ MOLDE_A_PARTIR_DA_ALTURA = 1200
 def molde(height):
     return height >= MOLDE_A_PARTIR_DA_ALTURA
 
+# Priority tip: optional "tip" field (micro-AMEIXA) in a transfer2; it leaves the sender's balance together
+# with the amount and goes to the recycling pool, like the fee.
+GORJETA_A_PARTIR_DA_ALTURA = 1220
+
+
+def gorjeta(height):
+    return height >= GORJETA_A_PARTIR_DA_ALTURA
+
+
 
 def v22(height):
     return height >= V22_A_PARTIR_DA_ALTURA

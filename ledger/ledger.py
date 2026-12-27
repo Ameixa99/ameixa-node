@@ -501,7 +501,10 @@ class Ledger:
                     if not isinstance(amount_micro, int) or isinstance(amount_micro, bool) or amount_micro <= 0:
                         raise RuntimeError("invalid amount")
 
-                    if self.balances.get(src, 0) < amount_micro:
+                    tip_micro = regras_v2.gorjeta(tx)
+                    if "tip" in tx and (t != "transfer2" or not produtores.gorjeta(height)):
+                        raise RuntimeError("tip not allowed here")
+                    if self.balances.get(src, 0) < amount_micro + tip_micro:
                         raise RuntimeError("insufficient funds")
 
                     fee_bps = (self._fase_do_bloco if produtores.regras_v2(height)
@@ -514,10 +517,10 @@ class Ledger:
                             raise RuntimeError("amount must be greater than the transfer fee")
                     net_micro = amount_micro - fee_micro
 
-                    self.balances[src] -= amount_micro
+                    self.balances[src] -= amount_micro + tip_micro
                     self.balances[dst] = self.balances.get(dst, 0) + net_micro
 
-                    self.fee_pool_micro += fee_micro
+                    self.fee_pool_micro += fee_micro + tip_micro
                     while self.fee_pool_micro >= MICRO_PER_COIN:
                         self.fee_pool_micro -= MICRO_PER_COIN
                         self.recycled_available += 1

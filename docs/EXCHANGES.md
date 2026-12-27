@@ -35,6 +35,15 @@ python tools/wallet_cli.py address customer-1234.wallet
 
 `new` asks for a passphrase and writes an encrypted wallet file; `address` prints its `AMEIXA1` address. Keep the files and passphrases in your own key storage. The private keys never leave the machine: only signed transactions are sent to the node.
 
+One wallet file can also hold an address for every customer. The addresses are numbered; number 0 is the one `new` shows:
+
+```
+python tools/wallet_cli.py address deposits.wallet --index 1234
+python tools/wallet_cli.py send deposits.wallet <to address> 12.5 --index 1234
+```
+
+Every command that takes a wallet file accepts `--index`. All the numbered addresses come from the file's one seed, so one backup of the file and its passphrase keeps all of them. How they are derived is in `docs/PROTOCOL.md`, for services that create addresses with their own software.
+
 ## 4. Detecting deposits
 
 Poll each deposit address:
@@ -116,13 +125,17 @@ fee = max(amount * fee_bps // 10000, 1000)      (micro)
 - `fee_bps` depends on the emission phase: 0 in phase 1, then 10, 20, 30, 50, 70 and 100 (0.1% to 1%). The current value is in `GET /api/v1/mining_info` (`fee_bps`, `phase`).
 - The minimum fee is 1,000 micro (0.001 AMEIXA). The amount must be greater than the fee.
 
+### Priority tip
+
+From block height 1220 a transfer can carry an optional tip, paid on top of the amount (the sender needs `amount + tip`; the receiver still gets `amount - fee`). When blocks are full, nodes include the highest tip per byte first. A deposit with a tip is credited like any other: the tip is not part of what the receiver gets.
+
 ## 7. Withdrawals
 
 ```
-python tools/wallet_cli.py send <wallet file> <to address> <amount> [--node URL]
+python tools/wallet_cli.py send <wallet file> <to address> <amount> [--tip AMOUNT] [--index N] [--node URL]
 ```
 
-- `<amount>` is in AMEIXA, with up to 6 decimals (for example `12.5`). The command asks for the wallet passphrase, shows the destination and amount, and asks you to type `YES`.
+- `<amount>` is in AMEIXA, with up to 6 decimals (for example `12.5`). `--tip` adds an optional priority tip, also in AMEIXA. The command asks for the wallet passphrase, shows the destination and amount, and asks you to type `YES`.
 - It prints the transaction id and, when the transaction is in a block, the block height. It waits for that exact transaction id, not just for the address nonce to change.
 - `--node` defaults to `http://127.0.0.1:8000`, your own node.
 - It signs locally, submits the transaction to the node and waits until that transaction is in a block. Treat a withdrawal as final only after the same number of confirmations as a deposit, counted from the block that holds it (find it in the sending address history).
@@ -192,3 +205,5 @@ Only list addresses you control; everyone else keeps the normal limits.
 | `GET /api/v1/mempool` | Transactions waiting for a block |
 
 Check that `network` and `genesis_hash` match the official chain before connecting a new node to your systems.
+
+Every route of the node and every reason a transaction can be refused: `docs/API.md`. Addresses, signatures and transaction format, for your own software: `docs/PROTOCOL.md`.

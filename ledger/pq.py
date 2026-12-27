@@ -248,6 +248,16 @@ def verify_rescue(addr: str, ctx: bytes, msg: bytes, slh_pub: bytes, hd: bytes, 
 
 # ----------------------------------------------------------------- keys from one seed
 
+def semente_indice(seed: bytes, indice: int) -> bytes:
+    """Seed of address number `indice` (1, 2, ...) of a wallet: SHA-256("AMEIXA-INDEX" || seed || index as
+    4 bytes, big-endian). Address 0 is the wallet's own seed. One seed and one backup hold every address."""
+    if not isinstance(seed, (bytes, bytearray)) or len(seed) != SEED_BYTES:
+        raise ValueError("the seed must be 32 bytes")
+    if not isinstance(indice, int) or isinstance(indice, bool) or not 1 <= indice < 2 ** 31:
+        raise ValueError("the index must be between 1 and 2147483647")
+    return _sha(b"AMEIXA-INDEX" + bytes(seed) + indice.to_bytes(4, "big"))
+
+
 class ChavesV2:
     """The three key pairs of a v2 wallet, all derived from one 32-byte seed."""
 
@@ -266,6 +276,8 @@ class ChavesV2:
         with CRYPTO_LOCK:
             self._ec = SigningKey.from_secret_exponent(d, curve=SECP256k1, hashfunc=hashlib.sha256)
             self.ecdsa_pub = self._ec.verifying_key.to_string()
+        from ledger import ecdsa_signer
+        self._ec_assinador = ecdsa_signer.chave_privada(d)
         self._ml = _mldsa.MLDSA65PrivateKey.from_seed_bytes(_sha(b"AMEIXA-MLDSA" + self.seed))
         self.mldsa_pub = self._ml.public_key().public_bytes_raw()
         slh_seed = hashlib.shake_256(b"AMEIXA-SLHDSA" + self.seed).digest(3 * SLH.n)
@@ -277,9 +289,8 @@ class ChavesV2:
 
     def sign_daily(self, ctx: bytes, msg: bytes):
         """(ecdsa_sig, mldsa_sig) over the same context and message."""
-        from ledger.limits import normalizar_baixo_s
-        with CRYPTO_LOCK:
-            ec = normalizar_baixo_s(self._ec.sign_deterministic(_mensagem_ecdsa(ctx, msg)))
+        from ledger import ecdsa_signer
+        ec = ecdsa_signer.assinar(self._ec_assinador, _mensagem_ecdsa(ctx, msg))
         return ec, self._ml.sign(msg, ctx)
 
     def sign_rescue(self, ctx: bytes, msg: bytes) -> bytes:

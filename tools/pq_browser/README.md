@@ -12,7 +12,7 @@ npm ci --ignore-scripts
 sha256sum ameixa-pq.min.js
 ```
 
-Expected SHA-256: `2139525c7d8d3d461d1800e0a5b609a0dc5af9d6b4c55bd8222ef1517638845f`.
+Expected SHA-256: `1ffdfcbf139832b931708b167c8b3fa8305decdde872fb04cb6d9e3e99a6ffab`.
 The node serves the file only if it matches `web/static/pq/ameixa-pq.sha384`.
 
 The same file also signs for addresses created before v2 (secp256k1), so the widget needs no other

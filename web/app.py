@@ -29,7 +29,7 @@ from network.safety import MAX_RESP_BYTES_SNAPSHOT
 from ledger.chain import Blockchain, MAX_TX_PER_BLOCK, MSG_BLOCO_ORFAO
 from ledger.block import Block
 from ledger.phases import MICRO_PER_COIN
-from ledger.mempool import Mempool
+from ledger.mempool import Mempool, chave_prioridade
 from ledger import pq, producers as produtores, rules_v2 as regras_v2, snapshot as retrato
 
 from p2p.node import P2PNode
@@ -349,8 +349,7 @@ def _ciclo_de_bloco(imediato_txid=None, imediatos=()):
         if not imediatos and time.monotonic() - _ultimo_bloco_em[0] < MIN_INTERVALO_BLOCO:
             return
         agora = time.time()
-        sorted_items = sorted(
-            pool.items(), key=lambda item: (item[1]["added_at"], item[0]))
+        sorted_items = sorted(pool.items(), key=chave_prioridade)
         prontos = ([it for it in sorted_items if it[0] in imediatos]
                    + [it for it in sorted_items
                       if it[0] not in imediatos and _pronta_para_montar(it[0], it[1]["tx"], agora)])
@@ -490,6 +489,7 @@ def mining_info(request: Request):
         payload["v22"] = True
         payload["v2_only_wins"] = produtores.so_v2_recebe_vitoria(proxima)
         payload["daily_off"] = produtores.ml_dsa_desligado(proxima)
+        payload["tip"] = produtores.gorjeta(proxima)
     m = _molde_publico(proxima)
     if m is not None:
         payload["template"] = m
@@ -504,7 +504,7 @@ def _molde_publico(proxima):
     if not produtores.molde(proxima):
         return None
     try:
-        pool = sorted(mempool.all().items(), key=lambda it: (it[1]["added_at"], it[0]))
+        pool = sorted(mempool.all().items(), key=chave_prioridade)
         m = chain.molde_para_mineracao(PRODUCER_ADDRESS, [w["tx"] for _t, w in pool])
     except Exception:
         return None

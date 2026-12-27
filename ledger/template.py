@@ -146,6 +146,14 @@ def menor_semente(blk):
     return min(vs) if vs else None
 
 
+def sementes(blk):
+    """Seeds (256-bit integers) of the wins that weigh in the block, in ascending order."""
+    if not produtores.molde(blk.get("height", 0)) or blk.get("pruned") is True:
+        return []
+    vs = [semente_int(t) for t in vitorias_que_pesam(blk)]
+    return sorted(v for v in vs if v is not None)
+
+
 def chave_ordem(tx, blk, raiz):
     """Order of the wins in a block: first those that weigh, then those that only pay, each group by
     ascending seed."""
@@ -177,11 +185,10 @@ def mensagem_assinatura(id_bytes):
 
 
 def assinar(sk, id_bytes):
-    """r || s (64 bytes) in lowercase hex, RFC 6979 nonce, low s. `sk` is an ecdsa.SigningKey."""
-    from ecdsa.util import sigencode_string_canonize
-    sig = sk.sign_deterministic(mensagem_assinatura(id_bytes), hashfunc=hashlib.sha256,
-                                sigencode=sigencode_string_canonize)
-    return sig.hex()
+    """r || s (64 bytes) in lowercase hex, RFC 6979 nonce, low s. `sk` is an ecdsa.SigningKey or a Wallet."""
+    from ledger import ecdsa_signer
+    chave = getattr(sk, "_assinador", None) or ecdsa_signer.chave_privada(sk.privkey.secret_multiplier)
+    return ecdsa_signer.assinar(chave, mensagem_assinatura(id_bytes)).hex()
 
 
 _RE_128 = re.compile(r"[0-9a-f]{128}")

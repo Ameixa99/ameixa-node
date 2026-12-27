@@ -25,6 +25,20 @@ RESERVA_VAGAS_MINT = 50
 RESERVA_POR_SEGUNDO_MINT = 10
 
 
+def chave_prioridade(item):
+    """Order in which a node builds blocks (node policy, not a consensus rule): wins first; then the
+    transfers by tip per byte, highest first; on a tie, the order of arrival."""
+    txid, w = item
+    tx = w["tx"]
+    if tx.get("type") in ("mint", "mint2"):
+        return (0, 0, w["added_at"], txid)
+    try:
+        tamanho = max(1, len(json.dumps(tx, sort_keys=True)))
+    except (TypeError, ValueError):
+        tamanho = 1
+    return (1, -(regras_v2.gorjeta(tx) * 1_000_000 // tamanho), w["added_at"], txid)
+
+
 class Mempool:
     """Pending transactions, persisted atomically."""
     def __init__(self):

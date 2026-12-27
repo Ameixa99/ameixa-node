@@ -101,7 +101,7 @@ Two extra things are required for this to actually work:
 
    [Service]
    WorkingDirectory=/path/to/ameixa
-   ExecStart=/usr/bin/uvicorn web.app:app --host 0.0.0.0 --port 8000
+   ExecStart=/path/to/ameixa/venv/bin/python -m uvicorn web.app:app --host 0.0.0.0 --port 8000
    Restart=on-failure
    User=ameixa
 

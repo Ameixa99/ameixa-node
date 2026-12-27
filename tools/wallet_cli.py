@@ -2,14 +2,19 @@
 
     python tools/wallet_cli.py new <wallet file>
         creates a quantum-resistant wallet (AMEIXA1 address); the file is encrypted with a passphrase
-    python tools/wallet_cli.py address <wallet file>
-    python tools/wallet_cli.py key <wallet file>
+    python tools/wallet_cli.py address <wallet file> [--index N]
+    python tools/wallet_cli.py key <wallet file> [--index N]
         shows the key in the same form as the web wallet ("v2-..."), to import it there if wanted
+        --index N: one wallet file holds many addresses, numbered 0, 1, 2, ... (0 is the address
+        shown by `new`); every command that takes a wallet file accepts --index, so a service can
+        give each customer an address of its own from a single file
     python tools/wallet_cli.py balance <address> [--node URL]
     python tools/wallet_cli.py upgrade <wallet file> [--node URL]
         moves the whole balance of an old key (typed, hidden) to the wallet's AMEIXA1 address
-    python tools/wallet_cli.py send <wallet file> <to address> <amount> [--node URL]
-    python tools/wallet_cli.py prepare <from address> <to address> <amount> <request file> [--node URL]
+    python tools/wallet_cli.py send <wallet file> <to address> <amount> [--tip AMOUNT] [--node URL]
+    python tools/wallet_cli.py prepare <from address> <to address> <amount> <request file> [--tip AMOUNT] [--node URL]
+        --tip: optional priority tip, paid on top of the amount; when blocks are full, transfers
+        with a higher tip per byte go first (default 0)
     python tools/wallet_cli.py sign <wallet file> <request file> <signed file> [--rescue]
     python tools/wallet_cli.py broadcast <signed file> [--node URL]
         a payment from a wallet kept on a computer that never connects: `prepare` (online, no key)
@@ -123,6 +128,33 @@ def _abrir(arquivo):
         _erro("wallet_not_found", "Wallet file not found.")
     except Exception:
         _erro("wrong_passphrase", "Wrong passphrase or damaged wallet file.")
+
+
+def _indice(args):
+    v = _opcao(args, "--index")
+    if v is None:
+        return 0
+    if not 0 <= v < 2 ** 31:
+        _erro("invalid_number", "--index must be between 0 and 2147483647.")
+    return v
+
+
+def _chaves(arquivo, indice):
+    """Keys of address number `indice` of a wallet file: 0 is the file's own key; the others are
+    derived from it (pq.semente_indice), so one file and one passphrase hold all of them."""
+    k = _abrir(arquivo)
+    return k if indice == 0 else pq.ChavesV2(pq.semente_indice(k.seed, indice))
+
+
+def _gorjeta(args):
+    if "--tip" in args:
+        i = args.index("--tip")
+        if i + 1 >= len(args):
+            _erro("invalid_amount", "--tip needs an amount.")
+        micro = _micro(args[i + 1])
+        del args[i:i + 2]
+        return micro
+    return 0
 
 
 def _moedas(micro):
@@ -375,6 +407,7 @@ def main(argv):
     no = _no(args)
     como_json, sim = _flag(args, "--json"), _flag(args, "--yes")
     resgate = _flag(args, "--rescue")
+    indice, gorjeta = _indice(args), _gorjeta(args)
     if not args:
         _erro("usage", __doc__, saida=2)
     cmd = args[0]
@@ -387,16 +420,16 @@ def main(argv):
         _fim(como_json, "Wallet created: %s\nAddress: %s\nKeep a copy of the file and the passphrase in a safe place: "
              "without both the coins cannot be moved." % (args[1], endereco), file=args[1], address=endereco)
     elif cmd == "address" and len(args) == 2:
-        endereco = _abrir(args[1]).address
-        _fim(como_json, endereco, address=endereco)
+        endereco = _chaves(args[1], indice).address
+        _fim(como_json, endereco, address=endereco, index=indice)
     elif cmd == "key" and len(args) == 2:
-        print("v2-" + _abrir(args[1]).seed.hex())
+        print("v2-" + _chaves(args[1], indice).seed.hex())
     elif cmd == "balance" and len(args) == 2:
         d = _get(no, "/api/v1/address/" + args[1])
         _fim(como_json, "%s AMEIXA (nonce %d)" % (_moedas(d.get("balance_micro", 0)), d.get("nonce", 0)),
              address=args[1], balance_micro=d.get("balance_micro", 0), nonce=d.get("nonce", 0))
     elif cmd == "upgrade" and len(args) == 2:
-        k = _abrir(args[1])
+        k = _chaves(args[1], indice)
         _rede(no)
         texto = getpass.getpass("Old key (64 hex characters, hidden): ").strip()
         try:
@@ -421,7 +454,7 @@ def main(argv):
         numero, vitorias = _opcao(args, "--number"), _opcao(args, "--wins")
         if len(args) != 2:
             _erro("usage", __doc__, saida=2)
-        minerar(no, _abrir(args[1]), numero, vitorias)
+        minerar(no, _chaves(args[1], indice), numero, vitorias)
     elif cmd == "prepare" and len(args) == 5:
         de, para, micro = args[1], args[2], _micro(args[3])
         if not pq.is_v2_address(de):
@@ -433,7 +466,8 @@ def main(argv):
             _erro("wrong_network", "That node is on another network.")
         d = _get(no, "/api/v1/address/" + de)
         pedido = {"kind": PEDIDO_TIPO, "network": protocol.NETWORK_ID, "genesis_hash": protocol.GENESIS_HASH,
-                  "tx": {"type": "transfer2", "src": de, "dst": para, "amount": micro, "nonce": d.get("nonce", 0)},
+                  "tx": dict({"type": "transfer2", "src": de, "dst": para, "amount": micro, "nonce": d.get("nonce", 0)},
+                             **({"tip": gorjeta} if gorjeta else {})),
                   "registered": d.get("registered") is True, "rescue": info.get("daily_off") is True}
         _gravar_json(args[4], pedido)
         _fim(como_json, "Request written to %s: %s AMEIXA from %s to %s (nonce %d). Take it to the offline computer "
@@ -444,19 +478,21 @@ def main(argv):
         if pedido.get("network") != protocol.NETWORK_ID or pedido.get("genesis_hash") != protocol.GENESIS_HASH:
             _erro("wrong_network", "The request is for another network.")
         tx = pedido.get("tx")
-        if not (isinstance(tx, dict) and set(tx) == {"type", "src", "dst", "amount", "nonce"} and tx["type"] == "transfer2"
+        if not (isinstance(tx, dict) and set(tx) - {"tip"} == {"type", "src", "dst", "amount", "nonce"} and tx["type"] == "transfer2"
+                and ("tip" not in tx or (isinstance(tx["tip"], int) and not isinstance(tx["tip"], bool) and tx["tip"] > 0))
                 and regras_v2.endereco_valido(tx["dst"]) and isinstance(tx["amount"], int)
                 and not isinstance(tx["amount"], bool) and tx["amount"] > 0
                 and isinstance(tx["nonce"], int) and not isinstance(tx["nonce"], bool) and tx["nonce"] >= 0):
             _erro("bad_file", "The request is not a valid payment.")
-        k = _abrir(args[1])
+        k = _chaves(args[1], indice)
         if tx["src"] != k.address:
             _erro("wrong_wallet", "The request is for %s, not for this wallet (%s)." % (tx["src"], k.address))
         if pedido.get("rescue") is True and not resgate:
             _erro("rescue_needed", "The request says the network accepts only the rescue key now. Check this on a "
                   "trusted source and, if it is right, run sign again with --rescue.")
         caminho = "rescue key (SLH-DSA)" if resgate else "daily keys (ECDSA + ML-DSA-65)"
-        print("Signing %s AMEIXA to %s with the %s" % (_moedas(tx["amount"]), tx["dst"], caminho),
+        print("Signing %s AMEIXA to %s%s with the %s" % (_moedas(tx["amount"]), tx["dst"],
+              " (tip %s AMEIXA)" % _moedas(tx["tip"]) if tx.get("tip") else "", caminho),
               file=sys.stderr if como_json else sys.stdout)
         _confirmar(sim)
         if resgate:
@@ -479,14 +515,18 @@ def main(argv):
             _recusada(r, "Not accepted (%s). Nothing was lost.")
         _relatar(no, regras_v2.dono(tx), regras_v2.txid(tx), como_json)
     elif cmd == "send" and len(args) == 4:
-        k = _abrir(args[1])
+        k = _chaves(args[1], indice)
         para, micro = args[2], _micro(args[3])
         if not regras_v2.endereco_valido(para):
             _erro("invalid_address", "Invalid destination address.")
         nonce = _get(no, "/api/v1/address/" + k.address).get("nonce", 0)
-        print("Sending %s AMEIXA to %s" % (_moedas(micro), para), file=sys.stderr if como_json else sys.stdout)
+        print("Sending %s AMEIXA to %s%s" % (_moedas(micro), para, " (tip %s AMEIXA)" % _moedas(gorjeta) if gorjeta else ""),
+              file=sys.stderr if como_json else sys.stdout)
         _confirmar(sim)
-        r, tx = _enviar_v2(no, k, {"type": "transfer2", "src": k.address, "dst": para, "amount": micro, "nonce": nonce})
+        conteudo = {"type": "transfer2", "src": k.address, "dst": para, "amount": micro, "nonce": nonce}
+        if gorjeta:
+            conteudo["tip"] = gorjeta
+        r, tx = _enviar_v2(no, k, conteudo)
         if not r.get("status"):
             _recusada(r, "Not accepted (%s). Nothing was lost.")
         _relatar(no, k.address, regras_v2.txid(tx), como_json)

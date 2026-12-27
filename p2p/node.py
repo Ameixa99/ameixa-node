@@ -618,7 +618,7 @@ class P2PNode:
             saldo, prox = self.chain.saldo_e_nonce(src)
             if nonce != prox:
                 return _recusa("nonce_desatualizado", benigno=True)
-            if saldo < amount:
+            if saldo < amount + regras_v2.gorjeta(tx):
                 return _recusa("saldo_insuficiente", benigno=True)
             return True
         except Exception:
@@ -710,7 +710,9 @@ class P2PNode:
         saldo, prox = self.chain.saldo_e_nonce(tx["src"])
         if tx["nonce"] != prox:
             return _recusa("nonce_desatualizado", benigno=True)
-        if saldo < tx["amount"]:
+        if "tip" in tx and not produtores.gorjeta(self.chain.height + 1):
+            return _recusa("gorjeta_inativa", benigno=True)
+        if saldo < tx["amount"] + regras_v2.gorjeta(tx):
             return _recusa("saldo_insuficiente", benigno=True)
         if tx["amount"] <= produtores.taxa_minima_micro(self.chain.height + 1):
             return _recusa("valor_menor_que_taxa", benigno=True)

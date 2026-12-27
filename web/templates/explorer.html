@@ -16,6 +16,8 @@
         input, button { padding:6px; }
         pre { background:#000; padding:10px; overflow:auto; }
         a { color:#6cf; cursor:pointer; }
+        table { border-collapse:collapse; width:100%; font-size:0.9em; }
+        td, th { border-bottom:1px solid #333; padding:4px 6px; text-align:left; word-break:break-all; }
     </style>
 </head>
 <body>
@@ -28,7 +30,7 @@
 
 <div class="box">
     <h3>Search</h3>
-    <input id="query" placeholder="address or txid" size="70">
+    <input id="query" placeholder="address, transaction id, block height or block hash" size="70">
     <button id="btnSearch" type="button">Search</button>
 </div>
 
@@ -39,6 +41,7 @@
 
 <div class="box">
     <h3>Result</h3>
+    <div id="blockView"></div>
     <pre id="result"></pre>
 </div>
 
@@ -71,16 +74,73 @@ async function loadBlocks() {
 
     for (const b of last) {
         const linha = document.createElement("div");
-        const num = document.createElement("b");
+        const num = document.createElement("a");
         num.textContent = "#" + b.height;
+        num.addEventListener("click", () => showBlock(b));
         linha.append(num, " hash=" + b.hash);
         lista.append(linha);
     }
 }
 
+function micro(v) {
+    if (!Number.isInteger(v)) return "";
+    return Math.floor(v / 1000000) + "." + String(v % 1000000).padStart(6, "0");
+}
+
+function cell(row, text) {
+    const td = document.createElement("td");
+    td.textContent = text === undefined || text === null ? "" : String(text);
+    row.append(td);
+}
+
+function showBlock(b) {
+    document.getElementById("result").textContent = "";
+    const v = document.getElementById("blockView");
+    v.textContent = "";
+    const info = document.createElement("table");
+    const when = Number.isInteger(b.timestamp) ? new Date(b.timestamp * 1000).toISOString() : "";
+    for (const [k, val] of [["Block", "#" + b.height], ["Hash", b.hash], ["Previous", b.prev_hash], ["Time", when],
+                            ["Producer", b.producer], ["Transactions", (b.txs || []).length]]) {
+        const tr = document.createElement("tr");
+        const th = document.createElement("th");
+        th.textContent = k;
+        tr.append(th);
+        cell(tr, val);
+        info.append(tr);
+    }
+    v.append(info);
+    const txs = document.createElement("table");
+    const head = document.createElement("tr");
+    for (const k of ["Type", "From", "To", "Amount", "Tip"]) {
+        const th = document.createElement("th");
+        th.textContent = k;
+        head.append(th);
+    }
+    txs.append(head);
+    for (const t of b.txs || []) {
+        const tr = document.createElement("tr");
+        const mint = t.type === "mint" || t.type === "mint2";
+        cell(tr, t.type);
+        cell(tr, mint ? "" : t.src);
+        cell(tr, t.dst);
+        cell(tr, mint ? t.amount : micro(t.amount));
+        cell(tr, t.tip ? micro(t.tip) : "");
+        txs.append(tr);
+    }
+    v.append(document.createElement("br"), txs);
+}
+
 async function search() {
     const q = document.getElementById("query").value.trim();
     if (!q) return;
+    document.getElementById("blockView").textContent = "";
+
+    if (/^[0-9]+$/.test(q)) {
+        const r = await fetch("/api/v1/block/" + q);
+        if (r.status === 200) { showBlock(await r.json()); return; }
+        document.getElementById("result").textContent = "Not found";
+        return;
+    }
 
     let r = await fetch("/api/v1/address/" + q);
 
@@ -98,10 +158,16 @@ async function search() {
         return;
     }
 
+    if (/^[0-9a-f]{64}$/.test(q)) {
+        r = await fetch("/p2p/block/" + q);
+        if (r.status === 200) { showBlock(await r.json()); return; }
+    }
+
     document.getElementById("result").textContent = "Not found";
 }
 
 document.getElementById('btnSearch').addEventListener('click', search);
+document.getElementById('query').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
 loadStatus();
 loadBlocks();
 </script>
