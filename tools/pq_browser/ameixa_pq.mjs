@@ -48,7 +48,8 @@ function jsonCanonico(v) {
 
 const NUCLEO = {
   transfer2: ['type', 'src', 'dst', 'amount', 'nonce'],
-  mint2: ['type', 'dst', 'amount', 'numbers', 'seed', 'nonce', 'host', 'recycled', 'ref'],
+  mint2: ['type', 'dst', 'amount', 'numbers', 'seed', 'nonce', 'host', 'recycled', 'ref',
+          'template_height', 'template_producer', 'commons_root'],
 };
 
 function nucleo(tx) {
