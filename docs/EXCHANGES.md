@@ -16,6 +16,8 @@ Use your own node for every deposit and withdrawal instead of relying on someone
 2. Start the node as described in [README.md](../README.md) (`python ameixa.py`) or, for a server, in [HOST-NODE.md](HOST-NODE.md).
 3. Wait until `http://127.0.0.1:8000/api/v1/status` shows the same `height` as other nodes.
 
+A daily copy of the whole chain is kept at https://github.com/Ameixa99/ameixa-chain/releases. Each release has `chain.jsonl.gz` (one block per line, from the genesis) and `manifest.json` (network, genesis hash, height, tip hash, size and SHA-256 of the file), signed with a key listed in `protocol.CHAIN_COPY_KEYS`. A new node uses it only when no node answers, and checks every block before writing anything. You can also keep these files as an independent archive of the chain.
+
 All API calls below go to your node (default `http://127.0.0.1:8000`).
 
 ## 2. Units and addresses

@@ -526,8 +526,8 @@ class Blockchain:
         """Total order between competing blocks (lower is better)."""
         txs = blk.get("txs", [])
         if produtores.molde(blk.get("height", 0)):
-            ms = molde.menor_semente(blk)
-            return (-molde.peso_novo(blk), ms if ms is not None else 1 << 256, 0, blk["hash"])
+            # siblings: the same order as _sementes_decidem (seeds compared as a whole; none = worst)
+            return (-molde.peso_novo(blk), tuple(molde.sementes(blk)) + (1 << 256,), 0, blk["hash"])
         n_mints = sum(1 for t in txs if isinstance(t, dict) and t.get("type") in ("mint", "mint2"))
         return (-peso_do_bloco(blk), -produtores.prioridade_bloco(blk.get("producer"), txs, blk.get("height")),
                 -n_mints, blk["hash"])

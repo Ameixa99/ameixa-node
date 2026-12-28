@@ -80,3 +80,10 @@ def _carregar_checkpoints_do_operador():
 
 
 _carregar_checkpoints_do_operador()
+
+# Daily copy of the chain: public repository where the whole chain is published every day with a signed
+# manifest; a node uses it only when no node answers (network/bootstrap.py, bootstrap_from_copy).
+CHAIN_COPY_REPO = "Ameixa99/ameixa-chain"
+CHAIN_COPY_KEYS = {
+    "8ae27728527c76620d8df1028f1373b1": "6b31929228c67d4c6393309cb70b44254e1bc91fb59384546560b09b688c9060da43d4a3b72301fa504e60b9ec75fc12ab1e5af4350eeb818fb2d862c1f9183a",
+}

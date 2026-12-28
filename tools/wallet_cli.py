@@ -244,7 +244,7 @@ def _molde_de(info):
     there is none or the id does not match its fields."""
     from ledger import template as molde
     m = info.get("template") if isinstance(info, dict) else None
-    if not isinstance(m, dict) or not molde.campos_validos(m):
+    if not isinstance(m, dict) or not molde.campos_validos(m) or not molde.conferir_assinatura(m):
         return None
     try:
         id_hex = molde.molde_id_hex(m)

@@ -33,7 +33,7 @@ from ledger.mempool import Mempool, chave_prioridade
 from ledger import pq, producers as produtores, rules_v2 as regras_v2, snapshot as retrato
 
 from p2p.node import P2PNode
-from network.bootstrap import bootstrap_from_peers
+from network.bootstrap import bootstrap_from_peers, bootstrap_from_copy
 
 import protocol
 from config.loader import NodeConfig
@@ -140,9 +140,12 @@ if local_height < 5:
 
     if peers:
         print("[BOOTSTRAP] Local chain too small, bootstrapping...")
-        bootstrap_from_peers(peers)
+        _baixou = bootstrap_from_peers(peers)
     else:
         print("[BOOTSTRAP] No peers available")
+        _baixou = False
+    if not _baixou:
+        bootstrap_from_copy()
 
 
 ledger = Ledger()
@@ -458,12 +461,12 @@ _mining_info_cache = {"t": 0.0, "payload": None}
 
 @app.get("/api/v1/mining_info")
 def mining_info(request: Request):
+    if not check_rate_limit("/api/v1/mining_info", request.client.host):
+        return JSONResponse(status_code=429, content={"error": "rate limited"})
     agora_m = time.monotonic()
     em_cache = _mining_info_cache
     if em_cache["payload"] is not None and agora_m - em_cache["t"] < MINING_INFO_CACHE_S:
         return em_cache["payload"]
-    if not check_rate_limit("/api/v1/mining_info", request.client.host):
-        return JSONResponse(status_code=429, content={"error": "rate limited"})
     tip, phase, pow_bits_efetivo, reciclada, janela, recentes, janela_bits = chain.parametros_de_mineracao_completos()
     payload = {
         "prev_hash": tip["hash"],

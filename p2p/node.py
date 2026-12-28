@@ -1262,7 +1262,7 @@ class P2PNode:
         with self._rec(), self.lock:
             if tx["type"] in _TRANSFERENCIAS:
                 saldo, prox = self.chain.saldo_e_nonce(tx["src"])
-                if tx["nonce"] != prox or saldo < tx["amount"]:
+                if tx["nonce"] != prox or saldo < tx["amount"] + regras_v2.gorjeta(tx):
                     return False, "estado_mudou"
             else:
                 if self.mempool.quantos_mints() >= self.chain.vagas_ate_virada():

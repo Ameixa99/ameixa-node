@@ -11,6 +11,7 @@ The weight of a block depends only on its content: the block declares `weight_un
 checks against the state during validation, and which wins weigh is decided from the block's own fields.
 """
 
+import collections
 import hashlib
 import json
 import re
@@ -152,6 +153,17 @@ def sementes(blk):
         return []
     vs = [semente_int(t) for t in vitorias_que_pesam(blk)]
     return sorted(v for v in vs if v is not None)
+
+
+def comparar_sementes(a, b):
+    """Compares two lists of seeds as multisets: the lowest seed that appears more times on one side than on
+    the other decides. True (a), False (b) or None (equal). The same rule as Blockchain._sementes_decidem."""
+    conta = collections.Counter(a)
+    conta.subtract(b)
+    difere = [s for s, n in conta.items() if n]
+    if not difere:
+        return None
+    return conta[min(difere)] > 0
 
 
 def chave_ordem(tx, blk, raiz):

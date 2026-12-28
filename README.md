@@ -60,6 +60,8 @@ On its first start, the node contacts the addresses listed in `config/seeds.json
 
 To add other nodes, create the file `config/my-seeds.json` with their addresses, for example `["https://some-node.example.org"]`, and start the node again. The node reads it together with `config/seeds.json`. Leave `config/seeds.json` as it is: it is part of the signed release. Anyone who runs a public node (see `docs/HOST-NODE.md`) can share its address so that others can join through it.
 
+Copies of the whole chain are also published every day at https://github.com/Ameixa99/ameixa-chain/releases (`chain.jsonl.gz` and a signed `manifest.json`). A new node that reaches no other node starts from the newest copy, but only after checking the signature of the manifest with the key built into the release, the file against the manifest, and every block from the genesis, as it does with blocks received from a node. Afterwards it keeps connecting to nodes as usual. To use copies kept elsewhere, set `AMEIXA_CHAIN_COPY_REPO` to another `owner/repository` on GitHub with releases in the same format.
+
 ## Update
 A new installation needs only the latest release; older versions are not needed.
 

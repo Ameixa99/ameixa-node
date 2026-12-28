@@ -134,9 +134,9 @@ def cadeia_vence(blocks, atual):
         comum = 0
         while comum < min(len(blocks), len(outra)) and blocks[comum]["hash"] == outra[comum]["hash"]:
             comum += 1
-        s, s_atual = (min((x for x in map(molde.menor_semente, c[comum:]) if x is not None), default=None)
-                      for c in (blocks, outra))
-        return s is not None and (s_atual is None or s < s_atual)     # no weighing win: the first one stays
+        s, s_atual = ([x for blk in c[comum:] for x in molde.sementes(blk)] for c in (blocks, outra))
+        decide = molde.comparar_sementes(s, s_atual)
+        return decide is True
     w, w_atual = trabalho_da_cadeia(blocks), atual[0]
     if w != w_atual:
         return w > w_atual
@@ -438,3 +438,131 @@ def _baixar_e_validar(peer, altura_declarada, hash_declarado):
         return None
 
     return blocks
+
+
+# ----------------------------------------------------------- Daily copy of the chain (public copies repository)
+COPIA_FORMATO = "ameixa-chain-copy-1"
+COPIA_MANIFESTO = "manifest.json"
+COPIA_ARQUIVO = "chain.jsonl.gz"
+COPIA_MAX_MANIFESTO = 64 * 1024
+COPIA_TIMEOUT = 60
+
+
+def _copia_repo():
+    return os.environ.get("AMEIXA_CHAIN_COPY_REPO", "").strip() or getattr(protocol, "CHAIN_COPY_REPO", "")
+
+
+def mensagem_do_manifesto(m):
+    sem = {k: v for k, v in m.items() if k != "signature"}
+    return b"AMEIXA-CHAIN-COPY-1" + json.dumps(sem, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+
+
+def conferir_manifesto(m, chaves=None):
+    """True when the manifest has the expected format and a valid signature by one of the keys."""
+    import hashlib
+    from ecdsa import VerifyingKey, SECP256k1, BadSignatureError
+    chaves = getattr(protocol, "CHAIN_COPY_KEYS", {}) if chaves is None else chaves
+    if not isinstance(m, dict) or m.get("format") != COPIA_FORMATO:
+        return False
+    if m.get("network") != protocol.NETWORK_ID or m.get("genesis_hash") != protocol.GENESIS_HASH:
+        return False
+    for k in ("height", "bytes"):
+        if not isinstance(m.get(k), int) or isinstance(m.get(k), bool) or m[k] < 0:
+            return False
+    for k in ("tip_hash", "sha256"):
+        v = m.get(k)
+        if not (isinstance(v, str) and len(v) == 64 and all(ch in "0123456789abcdef" for ch in v)):
+            return False
+    if m.get("file") != COPIA_ARQUIVO:
+        return False
+    s = m.get("signature")
+    if not isinstance(s, dict) or s.get("key_id") not in chaves or not isinstance(s.get("sig"), str):
+        return False
+    try:
+        sig = bytes.fromhex(s["sig"])
+        if len(sig) != 64 or int.from_bytes(sig[32:], "big") > SECP256k1.order // 2:
+            return False
+        vk = VerifyingKey.from_string(bytes.fromhex(chaves[s["key_id"]]), curve=SECP256k1, hashfunc=hashlib.sha256)
+        return bool(vk.verify(sig, mensagem_do_manifesto(m)))
+    except (BadSignatureError, ValueError):
+        return False
+
+
+def _baixar_limitado(url, max_bytes, accept=None):
+    if not url.startswith("https://"):
+        raise ValueError("not https")
+    cab = {"User-Agent": "ameixa-node"}
+    if accept:
+        cab["Accept"] = accept
+    with requests.get(url, headers=cab, timeout=COPIA_TIMEOUT, stream=True, allow_redirects=True) as r:
+        if r.status_code != 200 or not r.url.startswith("https://"):
+            raise ValueError("HTTP %s" % r.status_code)
+        partes, total = [], 0
+        for p in r.iter_content(65536):
+            total += len(p)
+            if total > max_bytes:
+                raise ValueError("too large")
+            partes.append(p)
+        return b"".join(partes)
+
+
+def bootstrap_from_copy(repo=None, baixar=None):
+    """Last resort when no node answers: downloads the newest copy from the copies repository, checks the
+    manifest (signature by a key in protocol.CHAIN_COPY_KEYS, network, genesis, size and SHA-256), checks every
+    block by the rules and the checkpoints of this release, and only then writes it, in one step. It only runs
+    on a node without a chain (the same case as the bootstrap): it never replaces a chain the node already has."""
+    import gzip
+    import hashlib
+    import io
+    repo = repo or _copia_repo()
+    baixar = baixar or _baixar_limitado
+    if not repo:
+        return False
+    print("[BOOTSTRAP] Trying the daily chain copy at github.com/" + repo)
+    try:
+        base = "https://github.com/%s/releases/latest/download/" % repo
+        m = json.loads(baixar(base + COPIA_MANIFESTO, COPIA_MAX_MANIFESTO))
+        if not conferir_manifesto(m):
+            print("[BOOTSTRAP] Chain copy: manifest not signed by a known key, or not for this network")
+            return False
+        maior_checkpoint = max(protocol.CHECKPOINTS, default=0)
+        if m["height"] < maior_checkpoint:
+            print("[BOOTSTRAP] Chain copy: older than the checkpoint %d of this release" % maior_checkpoint)
+            return False
+        if m["bytes"] > min(MAX_BYTES_BOOTSTRAP, orcamento_de_bytes()):
+            print("[BOOTSTRAP] Chain copy: larger than this machine can load")
+            return False
+        dados = baixar(base + COPIA_ARQUIVO, m["bytes"])
+        if len(dados) != m["bytes"] or hashlib.sha256(dados).hexdigest() != m["sha256"]:
+            print("[BOOTSTRAP] Chain copy: the file does not match its manifest")
+            return False
+        limite = orcamento_de_bytes()
+        blocks, lido = [], 0
+        with gzip.GzipFile(fileobj=io.BytesIO(dados)) as g:
+            for linha in g:
+                lido += len(linha)
+                if lido > limite:
+                    print("[BOOTSTRAP] Chain copy: larger than this machine can load")
+                    return False
+                if linha.strip():
+                    blocks.append(json.loads(linha))
+        if not blocks or not all(bloco_com_campos_conhecidos(b) for b in blocks):
+            print("[BOOTSTRAP] Chain copy: malformed blocks")
+            return False
+        if blocks[-1].get("height") != m["height"] or blocks[-1].get("hash") != m["tip_hash"]:
+            print("[BOOTSTRAP] Chain copy: the chain does not end at the tip of its manifest")
+            return False
+        temp_bc = Blockchain.__new__(Blockchain)
+        temp_bc._validate_full_chain(blocks, enforce_genesis_pin=True)
+    except Exception as e:
+        print("[BOOTSTRAP] Chain copy not used:", e)
+        return False
+    try:
+        _apagar_base()
+        _escrever_arquivo_atomico(CHAIN_FILE, (json.dumps(b) for b in blocks))
+    except Exception as e:
+        print("[BOOTSTRAP] Save error:", e)
+        return False
+    print("[BOOTSTRAP] Chain copy verified and saved: %d blocks up to height %d (copy made %s)"
+          % (len(blocks), m["height"], m.get("created_utc", "?")))
+    return True

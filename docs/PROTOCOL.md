@@ -134,3 +134,12 @@ Wins are made by the miner in the web wallet and by `tools/wallet_cli.py mine`; 
 ## 8. Blocks
 
 Blocks are JSON objects linked by `prev_hash`. From the v22 rules every block header commits to the transactions by `txid` (`merkle_root`), to the full signed transactions by `wtxid` (`witness_root`) and to the whole network state after the block (`state_root`), and from height 1200 to the weight of each mining win in it (`weight_unit`). A wallet reads blocks through `GET /api/v1/block/<height>` and `GET /api/v1/transactions`; validating blocks is the node's work (`ledger/block.py`, `ledger/chain.py`).
+
+## 9. Daily chain copy
+
+https://github.com/Ameixa99/ameixa-chain/releases holds a copy of the whole chain, renewed every day; the newest release is marked latest. Each release has two files:
+
+- `chain.jsonl.gz`: gzip of one block per line, from the genesis to the tip, as JSON with sorted keys and no spaces.
+- `manifest.json`: `format` (`ameixa-chain-copy-1`), `network`, `genesis_hash`, `height`, `tip_hash`, `file` (`chain.jsonl.gz`), `bytes` and `sha256` of that file, `created_utc`, and `signature`.
+
+`signature` is `{"key_id": ..., "sig": ...}`: an ECDSA secp256k1 signature, SHA-256, `r||s` in hex with low `s`, over the bytes `AMEIXA-CHAIN-COPY-1` followed by the manifest without `signature` as JSON with sorted keys, separators `,` and `:` and ASCII only. `key_id` is the first 32 hex characters of the SHA-256 of the 64-byte public key; the accepted keys are in `protocol.CHAIN_COPY_KEYS`. `network/bootstrap.py` (`conferir_manifesto`, `bootstrap_from_copy`) checks a copy; a copy is only a faster way to get blocks, and every block in it is validated like any other.
