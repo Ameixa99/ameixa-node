@@ -116,6 +116,8 @@ MAX_CHILDREN_PER_PARENT = 10
 MAX_MINTS_PENDENTES_SEM_VIRADA = 10 ** 6
 MAX_RAMOS_COM_ORFAO = 16
 MAX_FORK_TIPS = 50
+MAX_SEMENTES_MEMO = 20000
+MAX_REAPLICAR = 2000
 MAX_BLOCOS_LATERAIS = 5000
 
 MINT_REWARD = 1
@@ -710,6 +712,17 @@ class Blockchain:
                 return a < b
         return tip < atual
 
+    def _sementes_do_bloco(self, blk):
+        """molde.sementes of the block, computed once per hash (a block's content does not change for the
+        same hash). Keeps only the seeds, never the block; emptied when it passes the cap."""
+        memo = self.__dict__.setdefault("_sementes_memo", {})
+        r = memo.get(blk["hash"])
+        if r is None:
+            if len(memo) >= MAX_SEMENTES_MEMO:
+                memo.clear()
+            r = memo[blk["hash"]] = tuple(molde.sementes(blk))
+        return r
+
     def _sementes_decidem(self, a, b):
         """Breaks a tie between tips `a` and `b` by the seeds of the wins that weigh above the common ancestor.
         The lowest seed that appears more times on one side than on the other decides (a win repeated in
@@ -719,13 +732,13 @@ class Blockchain:
         while a != b:
             ba, bb = self.blocks[a], self.blocks[b]
             if ba["height"] >= bb["height"]:
-                for s_ in molde.sementes(ba):
+                for s_ in self._sementes_do_bloco(ba):
                     conta[s_] += 1
                 if ba["height"] == 0:
                     break
                 a = ba["prev_hash"]
             else:
-                for s_ in molde.sementes(bb):
+                for s_ in self._sementes_do_bloco(bb):
                     conta[s_] -= 1
                 if bb["height"] == 0:
                     break
@@ -1249,6 +1262,10 @@ class Blockchain:
                 # a node that validated this checkpoint keeps its snapshot, for new nodes
                 self._guardar_retrato(state, i, blk["hash"])
             self._fim_de_bloco(state, blk["hash"], blk.get("height", i))
+            if i == ate_checkpoint and len(state["balances"]) <= self.ESTADOS_RECENTES_MAX_CONTAS:
+                # no new branch starts below the checkpoint: with this state at hand, validating a branch
+                # never costs more than the blocks above it
+                self._estado_fixo = (blk["hash"], self._copy_state(state))
             _hash_ant = blk["hash"]
             _tss.append(blk.get("timestamp", 0))
 
@@ -1724,25 +1741,48 @@ class Blockchain:
     def _estado_em(self, h):
         if h == self._state_tip_hash:
             return self._state
+        fixo = self.__dict__.get("_estado_fixo")
+        if fixo is not None and fixo[0] == h:
+            return fixo[1]
         return self.__dict__.get("_estados_rec", {}).get(h)
+
+    def _aplicar_sobre(self, estado_pai, raw):
+        """Validates block `raw` on top of its parent's state and returns the new state (or raises)."""
+        novo = self._copy_state(estado_pai)
+        altura = raw["height"]
+        novo["_height_sendo_processada"] = altura
+        block_ts = raw.get("timestamp", 0)
+        self._checar_bloco(raw)
+        self._checar_molde(novo, raw)
+        velhos = self._abrir_estado(novo, raw)
+        for tx in raw.get("txs", []):
+            self._apply_tx(novo, tx, raw["prev_hash"], block_ts)
+        self._registrar_produtor(novo, raw)
+        self._fechar_estado(novo, raw, velhos)
+        self._guardar_retrato(novo, altura, raw["hash"])
+        self._fim_de_bloco(novo, raw["hash"], altura)
+        return novo
 
     def _validar_bloco_no_ramo(self, raw, block, parent_hash):
         """Full validation of a block on top of parent_hash."""
         estado_pai = self._estado_em(parent_hash)
         if estado_pai is not None:
-            novo = self._copy_state(estado_pai)
-            novo["_height_sendo_processada"] = block.height
-            block_ts = raw.get("timestamp", 0)
-            self._checar_bloco(raw)
-            self._checar_molde(novo, raw)
-            velhos = self._abrir_estado(novo, raw)
-            for tx in raw.get("txs", []):
-                self._apply_tx(novo, tx, parent_hash, block_ts)
-            self._registrar_produtor(novo, raw)
-            self._fechar_estado(novo, raw, velhos)
-            self._guardar_retrato(novo, block.height, raw["hash"])
-            self._fim_de_bloco(novo, raw["hash"], block.height)
-            return novo
+            return self._aplicar_sobre(estado_pai, raw)
+        # without the parent's state: start from the nearest kept state among its ancestors and re-apply only
+        # the blocks above it (all validated when they came in); the whole chain only if there is none
+        caminho, cur = [], parent_hash
+        while len(caminho) < MAX_REAPLICAR and self._estado_em(cur) is None:
+            blk = self.blocks[cur]
+            if blk["height"] == 0 or blk.get("pruned") is True:
+                break
+            caminho.append(blk)
+            cur = blk["prev_hash"]
+        partida = self._estado_em(cur)
+        if partida is not None:
+            for blk in reversed(caminho):
+                partida = self._aplicar_sobre(partida, blk)
+            self._lembrar_estado(parent_hash, partida)
+            return self._aplicar_sobre(partida, raw)
         temp_branch = self._reconstruct_branch(parent_hash) + [raw]
         return self._build_state_from_chain(
             temp_branch, enforce_genesis_pin=getattr(self, "_enforce_genesis_pin", True))
