@@ -21,6 +21,8 @@ Requests are limited per IP address over 10 seconds (see "Request limits" in `do
 |---|---|
 | `GET /api/v1/address/<address>?limit=50&offset=0` | `address`, `balance`, `balance_micro`, `nonce`, `registered` (AMEIXA1 addresses: whether its public keys are on the chain), `tip_height`, `tx_count`, `txs` (newest first, each `txid`, `height`, `confirmations`, `tx`; `limit` up to 200). 404 for an invalid address. |
 | `GET /api/v1/tx/<txid>` | A transaction in a block of the best chain: `txid`, `height`, `block_hash`, `confirmations`, `tx`. 404 if it is not in a block. |
+| `GET /api/v1/win/<txid>` | Public win verifier: every value the rules check for a win in the best chain, recomputed by the node: `height`, `block_hash`, `confirmations`, `type`, `address`, `template` (`ref`, `template_height`, `template_producer`, `commons_root`, or null), `producer`, `producer_signature_valid`, `seed`, `seed_valid`, `phase`, `range`, `picked_number`, `drawn_number`, `match`, `paid`, `reward`, `counts_toward_weight`, `weight` (the block's W when the win weighs, else 0). 404 if it is not a win in a block. |
+| `GET /api/v1/win/<height>/<index>` | The same, for the transaction at position `index` (from 0) of the block at that height. |
 | `POST /api/v1/p2p/tx` with `{"tx": {...}}` | Submits a signed transaction. `{"status": true, "motivo": null}` when it entered the queue, otherwise `{"status": false, "motivo": "<reason>"}`. |
 
 ### Reasons a transaction is refused

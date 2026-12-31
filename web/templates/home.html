@@ -9,8 +9,10 @@
     <meta property="og:site_name" content="AMEIXA">
     <meta property="og:title" content="AMEIXA — independent proof-of-work digital currency">
     <meta property="og:description" content="AMEIXA is an independent proof-of-work digital currency with a fixed supply of 100,000,000 coins. Mine in your browser and check every block yourself in the public explorer.">
-    <meta property="og:image" content="/static/favicon-512x512.png">
-    <meta name="twitter:card" content="summary">
+    <meta property="og:image" content="/static/og-image.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="AMEIXA — independent proof-of-work digital currency">
     <meta name="twitter:description" content="AMEIXA is an independent proof-of-work digital currency with a fixed supply of 100,000,000 coins. Mine in your browser and check every block yourself in the public explorer.">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -89,10 +91,16 @@
             letter-spacing: 0.05em;
         }
 
+        .stat.wide {
+            flex: 2;
+            min-width: 240px;
+        }
+
         .stat .value {
             font-size: 1.3rem;
             font-weight: 600;
             margin-top: 4px;
+            white-space: nowrap;
         }
 
         .card {
@@ -171,21 +179,24 @@
 
     <h1>AMEIXA</h1>
     <p class="tagline">A peer-to-peer digital currency designed to reward luck over raw hardware.</p>
-    <p class="tagline" style="font-size:0.85em;opacity:0.75;">Early phase. Growing with the community.</p>
+    <p class="tagline" style="font-size:0.85em;opacity:0.75;">Live network. Growing with the community.</p>
 
     <p class="section-text"><strong>A coin that fits in a browser tab.</strong>
     Taking part in a digital currency network without needing expensive machines or complicated software.
     Open the page, create your wallet, and pick a number. Press Mine, and your browser helps write the next
     page of a new network's history. 100 million coins in total, and as coins are mined, your chance of
     picking the right number gets smaller. At the start, wins are easy and the wait between them is short.
-    As more people arrive, the network grows stronger. AMEIXA is in an early stage and under active
-    development. Everything happens right in the browser, with nothing to install.</p>
+    As more people arrive, the network grows stronger. Everything happens right in the browser, with nothing to install.</p>
 
     <div class="card" style="border-color:var(--accent);">
-        <strong>Launch phase.</strong> The network has just started. The rules below are in force today and every
+        <strong>The network is live.</strong> The rules below are in force today, and every
         number on this page can be checked on the network itself (<a href="/api/v1/status">status</a>,
-        <a href="/explorer">explorer</a>). As an early-stage network, AMEIXA is under active development, and the
-        software will be updated as it grows. Read <a href="/about">About</a> before you take part.
+        <a href="/explorer">explorer</a>).
+    </div>
+
+    <div class="card" style="border-color:var(--accent);">
+        <strong>AMEIXA is decentralized.</strong> The network is run by the nodes of its users, and anyone can run
+        one. The node software is at <a href="https://github.com/Ameixa99/ameixa-node" rel="noopener">github.com/Ameixa99/ameixa-node</a>.
     </div>
 
     <div class="stats">
@@ -193,9 +204,17 @@
             <div class="label">Phase</div>
             <div class="value">{{ phase }}</div>
         </div>
-        <div class="stat">
+        <div class="stat wide">
             <div class="label">Total supply emitted</div>
             <div class="value">{{ total_emitted }} / {{ max }}</div>
+        </div>
+        <div class="stat">
+            <div class="label">Block height</div>
+            <div class="value">{{ height }}</div>
+        </div>
+        <div class="stat">
+            <div class="label">Last block</div>
+            <div class="value">{{ last_block_ago }}</div>
         </div>
     </div>
 
@@ -225,7 +244,7 @@
         <h2>How mining works</h2>
         <p class="section-text">Mining AMEIXA is not a race to have the fastest hardware. Each
         attempt computes a memory-hard hash, designed to give specialized
-        mining chips little advantage (not independently audited), and draws a random number from a fixed
+        mining chips little advantage, and draws a random number from a fixed
         range. If your draw matches the number you chose, you win the round's
         reward. This keeps mining accessible from an ordinary computer or
         even a browser, instead of favoring whoever can afford the most
@@ -259,6 +278,8 @@
         shared pool, and every time that pool reaches one full coin, it becomes mineable
         again right away. This means AMEIXA never permanently runs out of coins to
         mine. Supply is recycled, never exceeded.</p>
+        <p class="section-text">Transfers can also carry an optional priority tip, paid on top of the fee. Tips go to
+        the same shared pool, and transfers with a higher tip per byte are included in blocks first.</p>
 
         <h2>Host bonus</h2>
         <p class="section-text">A small part of each reward can go to the host of the mining widget: 1.0% in phase 1,
@@ -268,7 +289,7 @@
 
         <h2>Run a node</h2>
         <p class="section-text">Anyone can run an Ameixa node and verify the chain. The software and a step-by-step
-        guide are at github.com/Ameixa99/ameixa-node.</p>
+        guide are at <a href="https://github.com/Ameixa99/ameixa-node" rel="noopener">github.com/Ameixa99/ameixa-node</a>.</p>
 
         <h2>Transfers</h2>
         <p class="section-text">The first transfer to an address that has never been used must be at least 0.01 coin,
@@ -281,6 +302,10 @@
         receives the finished, signed result. Every transaction is
         independently re-validated by the network, so it never simply
         trusts what a client claims.</p>
+        <p class="section-text">Wallets sign with two keys at once, a classic one and a post-quantum one (ML-DSA), with a
+        separate post-quantum rescue key (SLH-DSA), so coins stay protected even against future quantum computers.</p>
+        <p class="section-text">Pages run under a strict Content Security Policy: only the site's own approved scripts can
+        run, so no outside script can read the wallet.</p>
 
     </div>
 

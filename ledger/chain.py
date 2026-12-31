@@ -118,6 +118,24 @@ MAX_RAMOS_COM_ORFAO = 16
 MAX_FORK_TIPS = 50
 MAX_SEMENTES_MEMO = 20000
 MAX_REAPLICAR = 2000
+
+_LEGADO_OK = {}
+
+
+def _ecdsa_legado_ok(pub, sig, msg):
+    """ECDSA signature of a legacy transaction. Only successes are remembered (the answer for the same inputs
+    never changes), so a block applied again does not pay twice."""
+    chave = hashlib.sha256(len(pub).to_bytes(4, "big") + pub + len(sig).to_bytes(4, "big") + sig + msg).digest()
+    if chave in _LEGADO_OK:
+        return True
+    try:
+        VerifyingKey.from_string(pub, curve=SECP256k1, hashfunc=hashlib.sha256).verify(sig, msg)
+    except BadSignatureError:
+        return False
+    if len(_LEGADO_OK) >= 50000:
+        _LEGADO_OK.clear()
+    _LEGADO_OK[chave] = True
+    return True
 MAX_BLOCOS_LATERAIS = 5000
 
 MINT_REWARD = 1
@@ -1517,11 +1535,7 @@ class Blockchain:
                     if derived_addr != addr:
                         raise RuntimeError("mint pubkey does not match dst")
 
-                    vk = VerifyingKey.from_string(
-                        _require_hex(tx["pub"], "mint pub"),
-                        curve=SECP256k1,
-                        hashfunc=hashlib.sha256,
-                    )
+                    pub_mint = _require_hex(tx["pub"], "mint pub")
                     expected_msg = (
                         f"mint:{addr}:{seed}:{nonce}:{host_no_msg}:"
                         f"{1 if recycled_flag else 0}"
@@ -1542,9 +1556,7 @@ class Blockchain:
                         expected_msg = expected_msg_antigo
 
                     sig_mint = _require_hex(tx["sig"], "mint sig")
-                    try:
-                        vk.verify(sig_mint, expected_msg)
-                    except BadSignatureError:
+                    if not _ecdsa_legado_ok(pub_mint, sig_mint, expected_msg):
                         raise RuntimeError("invalid mint signature")
                     if v2 and not assinatura_baixo_s(sig_mint):
                         raise RuntimeError("signature is not canonical (low-s)")
@@ -1672,11 +1684,7 @@ class Blockchain:
                     if derived != src:
                         raise RuntimeError("pubkey mismatch")
 
-                    vk = VerifyingKey.from_string(
-                        _require_hex(tx["pub"], "transfer pub"),
-                        curve=SECP256k1,
-                        hashfunc=hashlib.sha256,
-                    )
+                    pub_transf = _require_hex(tx["pub"], "transfer pub")
 
                     msg = _require_hex(tx["msg"], "transfer msg")
                     sig = _require_hex(tx["sig"], "transfer sig")
@@ -1685,9 +1693,7 @@ class Blockchain:
                     if msg != expected_msg:
                         raise RuntimeError("signed message does not match transaction fields")
 
-                    try:
-                        vk.verify(sig, msg)
-                    except BadSignatureError:
+                    if not _ecdsa_legado_ok(pub_transf, sig, msg):
                         raise RuntimeError("invalid signature")
                     if v2 and not assinatura_baixo_s(sig):
                         raise RuntimeError("signature is not canonical (low-s)")

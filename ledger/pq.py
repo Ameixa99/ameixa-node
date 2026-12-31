@@ -225,9 +225,40 @@ def _slh_ok(pub: bytes, sig: bytes, ctx: bytes, msg: bytes) -> bool:
         return False
 
 
+# Checks that passed, remembered by a hash of everything they depend on: the answer for the same inputs never
+# changes, so a block that is applied again (another branch, a rebuilt state) does not pay for its signatures
+# twice. Only successes are kept; emptied when it passes the cap.
+_VERIFIED = {}
+_VERIFIED_MAX = 50000
+
+
+def _verified_key(*parts) -> bytes:
+    h = hashlib.sha256()
+    for p in parts:
+        b = p.encode() if isinstance(p, str) else bytes(p)
+        h.update(len(b).to_bytes(4, "big"))
+        h.update(b)
+    return h.digest()
+
+
+def _remember(key: bytes, ok: bool) -> bool:
+    if ok:
+        if len(_VERIFIED) >= _VERIFIED_MAX:
+            _VERIFIED.clear()
+        _VERIFIED[key] = True
+    return ok
+
+
 def verify_daily(addr: str, ctx: bytes, msg: bytes, ecdsa_pub: bytes, mldsa_pub: bytes,
                  hr: bytes, ecdsa_sig: bytes, mldsa_sig: bytes) -> bool:
     """Daily path: the keys open the address and BOTH signatures are valid."""
+    key = _verified_key(b"daily", addr, ctx, msg, ecdsa_pub, mldsa_pub, hr, ecdsa_sig, mldsa_sig)
+    if key in _VERIFIED:
+        return True
+    return _remember(key, _verify_daily(addr, ctx, msg, ecdsa_pub, mldsa_pub, hr, ecdsa_sig, mldsa_sig))
+
+
+def _verify_daily(addr, ctx, msg, ecdsa_pub, mldsa_pub, hr, ecdsa_sig, mldsa_sig) -> bool:
     commit = commitment_from_address(addr)
     if commit is None or len(hr) != 32:
         return False
@@ -238,6 +269,13 @@ def verify_daily(addr: str, ctx: bytes, msg: bytes, ecdsa_pub: bytes, mldsa_pub:
 
 def verify_rescue(addr: str, ctx: bytes, msg: bytes, slh_pub: bytes, hd: bytes, slh_sig: bytes) -> bool:
     """Rescue path: the hash-based key opens the address and its signature is valid."""
+    key = _verified_key(b"rescue", addr, ctx, msg, slh_pub, hd, slh_sig)
+    if key in _VERIFIED:
+        return True
+    return _remember(key, _verify_rescue(addr, ctx, msg, slh_pub, hd, slh_sig))
+
+
+def _verify_rescue(addr, ctx, msg, slh_pub, hd, slh_sig) -> bool:
     commit = commitment_from_address(addr)
     if commit is None or len(hd) != 32:
         return False

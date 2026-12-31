@@ -32,6 +32,7 @@
     <h3>Search</h3>
     <input id="query" placeholder="address, transaction id, block height or block hash" size="70">
     <button id="btnSearch" type="button">Search</button>
+    <button id="btnWin" type="button">Verify a win</button>
 </div>
 
 <div class="box">
@@ -111,7 +112,7 @@ function showBlock(b) {
     v.append(info);
     const txs = document.createElement("table");
     const head = document.createElement("tr");
-    for (const k of ["Type", "From", "To", "Amount", "Tip"]) {
+    for (const k of ["Type", "From", "To", "Amount", "Tip", ""]) {
         const th = document.createElement("th");
         th.textContent = k;
         head.append(th);
@@ -125,9 +126,56 @@ function showBlock(b) {
         cell(tr, t.dst);
         cell(tr, mint ? t.amount : micro(t.amount));
         cell(tr, t.tip ? micro(t.tip) : "");
+        const td = document.createElement("td");
+        if (mint && Number.isInteger(b.height)) {
+            const a = document.createElement("a");
+            a.textContent = "Verify this win";
+            const i = (b.txs || []).indexOf(t);
+            a.addEventListener("click", () => verifyWin("/api/v1/win/" + b.height + "/" + i));
+            td.append(a);
+        }
+        tr.append(td);
         txs.append(tr);
     }
     v.append(document.createElement("br"), txs);
+}
+
+function yesNo(v) {
+    return v ? "yes" : "no";
+}
+
+async function verifyWin(url) {
+    const out = document.getElementById("result");
+    out.textContent = "";
+    const r = await fetch(url);
+    if (r.status !== 200) { out.textContent = "Not found"; return; }
+    const w = await r.json();
+    const v = document.getElementById("blockView");
+    v.textContent = "";
+    const h = document.createElement("h4");
+    h.textContent = "Verify this win";
+    const p = document.createElement("p");
+    p.textContent = "Every check below is computed by this node from the chain itself, with the same code that validates blocks.";
+    const tbl = document.createElement("table");
+    const tpl = w.template ? "height " + w.template.template_height + ", producer " + w.template.template_producer : "";
+    const sig = w.producer_signature_valid === null ? "" : (w.producer_signature_valid ? "valid" : "invalid");
+    for (const [k, val] of [["Block", "#" + w.height + " " + w.block_hash],
+                            ["Template", tpl],
+                            ["Producer signature", sig],
+                            ["Seed", w.seed + " (" + (w.seed_valid ? "valid" : "invalid") + ")"],
+                            ["Drawn number", w.drawn_number],
+                            ["Picked number", w.picked_number],
+                            ["Match", yesNo(w.match)],
+                            ["Paid", yesNo(w.paid)],
+                            ["Counts toward chain weight", w.counts_toward_weight ? "yes (weight " + w.weight + ")" : "no"]]) {
+        const tr = document.createElement("tr");
+        const th = document.createElement("th");
+        th.textContent = k;
+        tr.append(th);
+        cell(tr, val);
+        tbl.append(tr);
+    }
+    v.append(h, p, tbl);
 }
 
 async function search() {
@@ -167,6 +215,11 @@ async function search() {
 }
 
 document.getElementById('btnSearch').addEventListener('click', search);
+document.getElementById('btnWin').addEventListener('click', () => {
+    const q = document.getElementById("query").value.trim();
+    if (/^[0-9a-f]{64}$/.test(q)) { verifyWin("/api/v1/win/" + q); }
+    else { document.getElementById("blockView").textContent = ""; document.getElementById("result").textContent = "Not found"; }
+});
 document.getElementById('query').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
 loadStatus();
 loadBlocks();

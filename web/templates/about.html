@@ -3,16 +3,18 @@
 <head>
     <meta charset="utf-8">
     <title>About AMEIXA — what it is and what it is not</title>
-    <meta name="description" content="What AMEIXA is and is not: an independent proof-of-work digital currency with a fixed supply. Not an investment; nothing is sold.">
+    <meta name="description" content="What AMEIXA is: an independent proof-of-work digital currency with a fixed supply.">
     <meta name="robots" content="index, follow">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="AMEIXA">
     <meta property="og:title" content="About AMEIXA — what it is and what it is not">
-    <meta property="og:description" content="What AMEIXA is and is not: an independent proof-of-work digital currency with a fixed supply. Not an investment; nothing is sold.">
-    <meta property="og:image" content="/static/favicon-512x512.png">
-    <meta name="twitter:card" content="summary">
+    <meta property="og:description" content="What AMEIXA is: an independent proof-of-work digital currency with a fixed supply.">
+    <meta property="og:image" content="/static/og-image.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="About AMEIXA — what it is and what it is not">
-    <meta name="twitter:description" content="What AMEIXA is and is not: an independent proof-of-work digital currency with a fixed supply. Not an investment; nothing is sold.">
+    <meta name="twitter:description" content="What AMEIXA is: an independent proof-of-work digital currency with a fixed supply.">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
     <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png">
@@ -176,17 +178,12 @@
     <p class="section-text">Ameixa is an independent, peer-to-peer digital currency with its own blockchain, secured by
     proof of work. Its maximum supply is fixed at 100,000,000 coins. It is not a token on another network.</p>
 
-    <h2>What Ameixa is not</h2>
-    <p class="section-text">Ameixa is not an investment product. This site does not sell coins, and there is no presale,
-    token sale or investor round. Nobody is promised any return or any price. Creating a wallet and mining are free.
-    Ameixa will never ask for your private key or personal data; be wary of anyone who claims otherwise.</p>
+    <p class="section-text">Ameixa will never ask for your private key or personal data; be wary of anyone who claims otherwise.</p>
 
     <h2>How it works</h2>
     <ul class="section-text">
         <li>Mining runs in your browser through the widget; there is nothing to install.</li>
-        <li>Your wallet key is created and stays in your own browser. The server never receives it.
-        Nobody, including this project, can recover it for you: write it down and keep a copy somewhere safe,
-        because clearing your browser data or logging out removes it from this browser.</li>
+        <li>Your wallet key is created and stays in your own browser. The server never receives it.</li>
         <li>Every block is checked by the network with the same open rules. The rules are defined in phases (1 to 7)
         that adjust the difficulty, the rewards and the transfer fee as the network grows; the table is on the
         <a href="/">home page</a>.</li>
@@ -198,7 +195,15 @@
         <li>Genesis block hash and mining rules: <a href="/api/v1/mining_info"><code>/api/v1/mining_info</code></a></li>
         <li>Genesis block hash: <code style="word-break:break-all;">0a25a3ba4f9c6d7d5c73ebd74df7c962658032b09aa0a75210be7dc4c04796ce</code></li>
         <li>Every block and transaction: <a href="/explorer"><code>/explorer</code></a></li>
+        <li>A signed copy of the whole chain is published every day: <a href="https://github.com/Ameixa99/ameixa-chain/releases" rel="noopener"><code>github.com/Ameixa99/ameixa-chain</code></a></li>
     </ul>
+
+    <h2>Verify the software</h2>
+    <p class="section-text">Every release of the node software is signed with the project key and comes with a
+    SHA256SUMS file, so anyone can check that the files were not changed. The wallet page loads its signing library
+    with a fixed checksum (Subresource Integrity), so the browser refuses any altered copy. The protocol specification
+    is at <a href="https://github.com/Ameixa99/ameixa-node/blob/main/docs/PROTOCOL.md" rel="noopener">github.com/Ameixa99/ameixa-node/blob/main/docs/PROTOCOL.md</a>
+    and the version history at <a href="https://github.com/Ameixa99/ameixa-node/releases" rel="noopener">github.com/Ameixa99/ameixa-node/releases</a>.</p>
 
     <h2 id="notice">Notice</h2>
     <p class="section-text">Ameixa is experimental open software, provided as it is and without warranty of any kind.
@@ -219,7 +224,7 @@
 
     <h2>What comes next</h2>
     <p class="section-text">AMEIXA is now a decentralized network: anyone can run a node and verify the chain, with the
-    step-by-step guide at github.com/Ameixa99/ameixa-node.</p>
+    step-by-step guide at <a href="https://github.com/Ameixa99/ameixa-node" rel="noopener">github.com/Ameixa99/ameixa-node</a>.</p>
 
     <h2 id="contact">Contact</h2>
     <p class="section-text">Have something to share: a question, a problem report, a proposal or a security finding? Use the button below.</p>

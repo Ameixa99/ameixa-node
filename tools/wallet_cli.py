@@ -24,10 +24,14 @@
     python tools/wallet_cli.py mine <wallet file> [--number N] [--wins N] [--node URL]
         mines with this computer: each try picks a number (random, or the one given with --number)
         and wins 1 AMEIXA when it is drawn; stops after --wins wins, or with Ctrl+C
+    python tools/wallet_cli.py verify-win <transaction id> [--node URL]
+        checks a win on this computer: downloads its block, checks the block hash, then recomputes
+        the seed, the drawn number, the block template and the weight, and compares them with what
+        the node answers on /api/v1/win (the phase is the node's)
 
 Options for services that run the wallet from their own programs:
     --json   prints the result as one line of JSON (new, address, balance, send, upgrade, prepare,
-             sign, broadcast)
+             sign, broadcast, verify-win)
     --yes    does not ask for confirmation (send, upgrade, sign)
              with --json, errors are also one line of JSON: {"error": <code>, "message": <text>}
              exit codes: 0 done, 1 error, 2 usage, 3 refused by the node, 4 node unreachable
@@ -47,8 +51,9 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import protocol  # noqa: E402
-from ledger import pq, rules_v2 as regras_v2  # noqa: E402
-from ledger.phases import MICRO_PER_COIN, sorteio_do_seed  # noqa: E402
+from ledger import pq, rules_v2 as regras_v2, win_check  # noqa: E402
+from ledger.block import Block  # noqa: E402
+from ledger.phases import MICRO_PER_COIN, PHASES, sorteio_do_seed  # noqa: E402
 from ledger.pow_hash import memory_hard_hexdigest  # noqa: E402
 from release import signing as assinatura  # noqa: E402
 from wallet.wallet import Wallet  # noqa: E402
@@ -399,6 +404,41 @@ def _confirmar(sim):
         _erro("cancelled", "Cancelled; nothing was sent.")
 
 
+CAMPOS_VITORIA = ("type", "address", "template", "producer", "producer_signature_valid", "seed", "seed_valid",
+                  "picked_number", "drawn_number", "match", "counts_toward_weight", "weight")
+
+
+def verificar_vitoria(no, txid):
+    """(local values, node answer, fields that differ). Raises ErroCarteira when the win cannot be checked."""
+    if len(txid) != 64 or any(c not in "0123456789abcdef" for c in txid):
+        _erro("invalid_txid", "A transaction id has 64 hex characters (0-9, a-f).")
+    try:
+        t = _get(no, "/api/v1/tx/" + txid)
+        resposta = _get(no, "/api/v1/win/" + txid)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            _erro("not_found", "No win with this id in the node's best chain.")
+        raise
+    blk = _get(no, "/api/v1/block/%d" % t["height"])
+    if blk.get("hash") != t.get("block_hash") or blk.get("hash") != resposta.get("block_hash"):
+        _erro("chain_changed", "The node changed its best chain while checking; run it again.")
+    try:
+        bloco_ok = Block.from_dict(blk).verify()
+    except Exception:
+        bloco_ok = False
+    if not bloco_ok:
+        _erro("bad_block", "The block sent by the node does not match its own hash.")
+    tx = next((x for x in blk.get("txs") or [] if isinstance(x, dict) and regras_v2.txid(x) == txid), None)
+    if tx is None or tx.get("type") not in win_check.TIPOS:
+        _erro("not_found", "The block sent by the node does not hold this win.")
+    fase = next((f for f in PHASES if f["phase"] == resposta.get("phase")), None)
+    if fase is None:
+        _erro("bad_answer", "The node answered an unknown phase.")
+    local = win_check.details(tx, blk, fase)
+    difere = [k for k in CAMPOS_VITORIA if local.get(k) != resposta.get(k)]
+    return local, resposta, difere
+
+
 def main(argv):
     args = list(argv[1:])
     if any(a in ("-h", "--help") for a in args):
@@ -530,6 +570,32 @@ def main(argv):
         if not r.get("status"):
             _recusada(r, "Not accepted (%s). Nothing was lost.")
         _relatar(no, k.address, regras_v2.txid(tx), como_json)
+    elif cmd == "verify-win" and len(args) == 2:
+        local, resposta, difere = verificar_vitoria(no, args[1])
+        ok = not difere and local["seed_valid"] and local["match"]
+        if como_json:
+            print(json.dumps({"txid": args[1], "ok": ok, "differs": difere, "local": local,
+                              "height": resposta.get("height"), "block_hash": resposta.get("block_hash"),
+                              "confirmations": resposta.get("confirmations")}, sort_keys=True))
+        else:
+            tpl = local["template"]
+            linhas = [
+                ("Block", "#%s %s (hash checked)" % (resposta.get("height"), resposta.get("block_hash"))),
+                ("Template", "height %s, producer %s" % (tpl["template_height"], tpl["template_producer"]) if tpl else ""),
+                ("Producer signature", "" if local["producer_signature_valid"] is None
+                 else "valid" if local["producer_signature_valid"] else "invalid"),
+                ("Seed", "%s (%s)" % (local["seed"], "valid" if local["seed_valid"] else "invalid")),
+                ("Drawn number", local["drawn_number"]),
+                ("Picked number", local["picked_number"]),
+                ("Match", "yes" if local["match"] else "no"),
+                ("Paid", "yes" if resposta.get("paid") else "no"),
+                ("Counts toward chain weight", "yes (weight %d)" % local["weight"] if local["counts_toward_weight"] else "no"),
+            ]
+            for k, v in linhas:
+                print("%-27s %s" % (k + ":", v))
+            print("Same result as the node." if not difere else "DIFFERENT from the node: " + ", ".join(difere))
+        if not ok:
+            sys.exit(1)
     else:
         _erro("usage", __doc__, saida=2)
 

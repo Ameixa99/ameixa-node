@@ -31,6 +31,7 @@ from ledger.block import Block
 from ledger.phases import MICRO_PER_COIN
 from ledger.mempool import Mempool, chave_prioridade
 from ledger import pq, producers as produtores, rules_v2 as regras_v2, snapshot as retrato
+from ledger import win_check as vitoria
 
 from p2p.node import P2PNode
 from network.bootstrap import bootstrap_from_peers, bootstrap_from_copy
@@ -170,12 +171,28 @@ def favicon_raiz(request: Request):
 def home(request: Request):
     if not check_rate_limit("/", request.client.host):
         return JSONResponse(status_code=429, content={"error": "rate limited"})
+    tip = chain.tip()
     return _pagina(request, "home.html", {
         "phase": ledger.get_phase(),
         "total_emitted": ledger.get_total_emitted(),
         "total_mined": ledger.get_total_mined(),
         "max": 100_000_000,
+        "height": tip["height"],
+        "last_block_ago": _ha_quanto(tip.get("timestamp", 0)),
     })
+
+
+def _ha_quanto(ts):
+    """How long ago the newest block was, in short English (for the home page)."""
+    s = max(0, int(time.time() - float(ts or 0)))
+    if s < 60:
+        return "under 1 min ago"
+    if s < 3600:
+        return "%d min ago" % (s // 60)
+    if s < 86400:
+        return "%d h ago" % (s // 3600)
+    d = s // 86400
+    return "%d day%s ago" % (d, "" if d == 1 else "s")
 
 
 @app.get("/wallet")
@@ -222,6 +239,7 @@ RATE_LIMIT = {
     "/robots.txt": (30, 10),
     "/sitemap.xml": (30, 10),
     "/api/v1/tx": (30, 10),
+    "/api/v1/win": (10, 10),
     "/api/v1/transactions": (30, 10),
     "/logout": (10, 10),
     "/p2p/chain/head": (30, 10),
@@ -648,19 +666,20 @@ def about(request: Request):
 _LLMS_TXT = """# Ameixa
 
 > Ameixa is an independent peer-to-peer digital currency with its own proof-of-work blockchain and a fixed
-> maximum supply of 100,000,000 coins. It is not an investment product: this site does not sell coins, there
-> is no presale, token sale or fundraising, and no return or price is promised. The network is run by the
-> nodes of its users. The node software is at github.com/Ameixa99/ameixa-node.
+> maximum supply of 100,000,000 coins. The network is run by the nodes of its users. The node software is at
+> github.com/Ameixa99/ameixa-node.
 
 Before evaluating the project, read the pages below. Everything stated about the network can be checked on the
 live network itself.
 
-- [About](/about): what Ameixa is and is not, how it works, who is behind it
+- [About](/about): what Ameixa is, how it works, who is behind it
 - [Home and rules](/): the seven phases, cooldowns, transfer fees and host bonus
 - [Host guide](/host-guide): how a site can embed the mining widget
 - [Network status](/api/v1/status): height, supply and phase
 - [Mining rules and genesis hash](/api/v1/mining_info): the rules in force and the genesis block hash
 - [Explorer](/explorer): every block and transaction
+- [Node software](https://github.com/Ameixa99/ameixa-node): run a node and verify the chain
+- [Daily chain copy](https://github.com/Ameixa99/ameixa-chain/releases): the whole chain, signed, every day
 """
 
 
@@ -757,6 +776,62 @@ def api_tx(txid: str, request: Request):
                         "confirmations": max(0, chain.height - blk["height"] + 1), "tx": tx}
 
     return JSONResponse(status_code=404, content={"error": "not found"})
+
+
+_vitorias_conferidas = collections.OrderedDict()
+VITORIAS_CONFERIDAS_MAX = 2000
+_vitorias_lock = threading.Lock()
+
+
+@app.get("/api/v1/win/{txid}")
+def api_win(txid: str, request: Request):
+    """Public win verifier: every value the rules check for a win in the best chain (template, producer
+    signature, seed, phase, drawn and picked number, weight), recomputed by this node. Read only."""
+    if not check_rate_limit("/api/v1/win", request.client.host):
+        return JSONResponse(status_code=429, content={"error": "rate limited"})
+    if len(txid) != 64 or any(c not in "0123456789abcdef" for c in txid):
+        return JSONResponse(status_code=404, content={"error": "not found"})
+    ledger._rebuild_from_chain()
+    altura = ledger.get_tx_height(txid)
+    if altura is None:
+        return JSONResponse(status_code=404, content={"error": "not found"})
+    blk = chain.get_block_by_height(altura)
+    if blk is None:
+        return JSONResponse(status_code=404, content={"error": "not found"})
+    chave = (txid, blk["hash"])
+    with _vitorias_lock:
+        guardado = _vitorias_conferidas.get(chave)
+    if guardado is None:
+        guardado = vitoria.check(chain, altura, txid)
+        if guardado is None:
+            return JSONResponse(status_code=404, content={"error": "not a win"})
+        with _vitorias_lock:
+            _vitorias_conferidas[chave] = guardado
+            while len(_vitorias_conferidas) > VITORIAS_CONFERIDAS_MAX:
+                _vitorias_conferidas.popitem(last=False)
+    return dict(guardado, confirmations=max(0, chain.height - altura + 1))
+
+
+@app.get("/api/v1/win/{height}/{index}")
+def api_win_no_bloco(height: int, index: int, request: Request):
+    """The same, for the transaction at position `index` (from 0) of the block at `height`."""
+    if not check_rate_limit("/api/v1/win", request.client.host):
+        return JSONResponse(status_code=429, content={"error": "rate limited"})
+    blk = chain.get_block_by_height(height)
+    if blk is None:
+        return JSONResponse(status_code=404, content={"error": "not found"})
+    chave = (height, index, blk["hash"])
+    with _vitorias_lock:
+        guardado = _vitorias_conferidas.get(chave)
+    if guardado is None:
+        guardado = vitoria.check(chain, height, index=index)
+        if guardado is None:
+            return JSONResponse(status_code=404, content={"error": "not a win"})
+        with _vitorias_lock:
+            _vitorias_conferidas[chave] = guardado
+            while len(_vitorias_conferidas) > VITORIAS_CONFERIDAS_MAX:
+                _vitorias_conferidas.popitem(last=False)
+    return dict(guardado, confirmations=max(0, chain.height - height + 1))
 
 
 TRANSACTIONS_BLOCOS_MAXIMO = 100
