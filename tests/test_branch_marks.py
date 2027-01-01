@@ -71,9 +71,9 @@ contagem = [0]
 _orig = ch._aplicar_sobre
 
 
-def contando(est, raw):
+def contando(est, raw, **kw):
     contagem[0] += 1
-    return _orig(est, raw)
+    return _orig(est, raw, **kw)
 
 
 ch._aplicar_sobre = contando

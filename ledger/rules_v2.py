@@ -152,12 +152,13 @@ def _chaves_iguais(tx, registro):
         return False
 
 
-def autorizar(tx, registro, altura):
+def autorizar(tx, registro, altura, ja_conferida=False):
     """Check that the owner authorized this transaction.
 
     `registro` is the (ec_pub, ml_pub, h_rescue) already registered for the owner, or None.
     Returns the registration to store (first daily spend) or None. Raises RuntimeError otherwise.
-    The transaction must already be canonical.
+    The transaction must already be canonical. `ja_conferida`: it comes from a block of the tree, whose
+    signatures were checked when it entered; every other rule is still applied.
     """
     addr = dono(tx)
     ctx = contexto(tx["type"])
@@ -171,7 +172,7 @@ def autorizar(tx, registro, altura):
         hd = bytes.fromhex(tx["h_daily"])
         if registro is not None and pq.h_daily(registro[0], registro[1]) != hd:
             raise RuntimeError("rescue does not match the registered keys")
-        if not pq.verify_rescue(addr, ctx, msg, slh_pub, hd, pq.b64d(tx["slh_sig"], pq.SLH_SIG_BYTES)):
+        if not ja_conferida and not pq.verify_rescue(addr, ctx, msg, slh_pub, hd, pq.b64d(tx["slh_sig"], pq.SLH_SIG_BYTES)):
             raise RuntimeError("invalid rescue signature")
         return None
     if produtores.ml_dsa_desligado(altura):
@@ -191,7 +192,7 @@ def autorizar(tx, registro, altura):
         hr = bytes.fromhex(tx["h_rescue"])
     else:
         ec_pub, ml_pub, hr = registro
-    ok = pq.verify_daily(addr, ctx, msg, ec_pub, ml_pub, hr,
+    ok = ja_conferida or pq.verify_daily(addr, ctx, msg, ec_pub, ml_pub, hr,
                          pq.b64d(tx["ec_sig"], pq.ECDSA_SIG_BYTES), pq.b64d(tx["ml_sig"], pq.MLDSA_SIG_BYTES))
     if not ok:
         raise RuntimeError("invalid daily signatures")

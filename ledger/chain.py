@@ -1423,13 +1423,15 @@ class Blockchain:
         """Validate one transaction against the state and apply it."""
         altura_tx = state.get("_height_sendo_processada", 0)
         v22 = produtores.v22(altura_tx)
+        ja_conferido = state.get("_ja_conferido") is True
         registro_novo = None
         if regras_v2.eh_v2(tx):
             if not v22:
                 raise RuntimeError("v22 transactions are not allowed before the activation height")
             if not regras_v2.canonica(tx):
                 raise RuntimeError("transaction fields are not canonical")
-            registro_novo = regras_v2.autorizar(tx, state["chaves_v2"].get(regras_v2.dono(tx)), altura_tx)
+            registro_novo = regras_v2.autorizar(tx, state["chaves_v2"].get(regras_v2.dono(tx)), altura_tx,
+                                                ja_conferida=ja_conferido)
             estrito = True
         else:
             if not tx_within_limits(tx):
@@ -1564,7 +1566,7 @@ class Blockchain:
                         expected_msg = expected_msg_antigo
 
                     sig_mint = _require_hex(tx["sig"], "mint sig")
-                    if not _ecdsa_legado_ok(pub_mint, sig_mint, expected_msg):
+                    if not ja_conferido and not _ecdsa_legado_ok(pub_mint, sig_mint, expected_msg):
                         raise RuntimeError("invalid mint signature")
                     if v2 and not assinatura_baixo_s(sig_mint):
                         raise RuntimeError("signature is not canonical (low-s)")
@@ -1581,7 +1583,7 @@ class Blockchain:
             if not isinstance(amount, int) or isinstance(amount, bool) or amount != MINT_REWARD:
                 raise RuntimeError("invalid reward")
 
-            if altura_bloco > state.get("_assume_valido_ate", -1):
+            if altura_bloco > state.get("_assume_valido_ate", -1) and not ja_conferido:
                 data = base_hash + addr + json.dumps(numbers, sort_keys=True) + str(nonce)
                 expected_seed = memory_hard_hexdigest(data.encode())
 
@@ -1701,7 +1703,7 @@ class Blockchain:
                     if msg != expected_msg:
                         raise RuntimeError("signed message does not match transaction fields")
 
-                    if not _ecdsa_legado_ok(pub_transf, sig, msg):
+                    if not ja_conferido and not _ecdsa_legado_ok(pub_transf, sig, msg):
                         raise RuntimeError("invalid signature")
                     if v2 and not assinatura_baixo_s(sig):
                         raise RuntimeError("signature is not canonical (low-s)")
@@ -1847,9 +1849,13 @@ class Blockchain:
             return marcos[h][0]
         return None
 
-    def _aplicar_sobre(self, estado_pai, raw):
-        """Validates block `raw` on top of its parent's state and returns the new state (or raises)."""
+    def _aplicar_sobre(self, estado_pai, raw, da_arvore=False):
+        """Checks block `raw` on top of its parent's state and returns the new state (or raises).
+        `da_arvore`: a block already in the tree, so fully checked when it entered; its hash covers the
+        signatures and the seeds, so only those are not checked again (everything else is)."""
         novo = self._copy_state(estado_pai)
+        if da_arvore:
+            novo["_ja_conferido"] = True
         altura = raw["height"]
         novo["_height_sendo_processada"] = altura
         block_ts = raw.get("timestamp", 0)
@@ -1862,6 +1868,7 @@ class Blockchain:
         self._fechar_estado(novo, raw, velhos)
         self._guardar_retrato(novo, altura, raw["hash"])
         self._fim_de_bloco(novo, raw["hash"], altura)
+        novo.pop("_ja_conferido", None)
         return novo
 
     def _validar_bloco_no_ramo(self, raw, block, parent_hash):
@@ -1883,7 +1890,7 @@ class Blockchain:
             if caminho and not self._gastar_reaplicacao(sum(len(b.get("txs") or ()) + 1 for b in caminho)):
                 raise RuntimeError(MSG_BLOCO_OCUPADO)
             for blk in reversed(caminho):
-                partida = self._aplicar_sobre(partida, blk)
+                partida = self._aplicar_sobre(partida, blk, da_arvore=True)
                 self._guardar_marco(blk["hash"], partida)
             self._lembrar_estado(parent_hash, partida)
             return self._aplicar_sobre(partida, raw)
