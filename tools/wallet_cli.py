@@ -25,9 +25,11 @@
         mines with this computer: each try picks a number (random, or the one given with --number)
         and wins 1 AMEIXA when it is drawn; stops after --wins wins, or with Ctrl+C
     python tools/wallet_cli.py verify-win <transaction id> [--node URL]
-        checks a win on this computer: downloads its block, checks the block hash, then recomputes
-        the seed, the drawn number, the block template and the weight, and compares them with what
-        the node answers on /api/v1/win (the phase is the node's)
+        checks a win on this computer: downloads its block, checks its hash and the producer
+        signature, links it through the headers to a checkpoint built into this program, then
+        recomputes the seed, the drawn number, the block template and the weight and compares them
+        with what the node answers on /api/v1/win (the phase is the node's; for a check that trusts
+        no one, ask your own node with --node)
 
 Options for services that run the wallet from their own programs:
     --json   prints the result as one line of JSON (new, address, balance, send, upgrade, prepare,
@@ -53,6 +55,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import protocol  # noqa: E402
 from ledger import pq, rules_v2 as regras_v2, win_check  # noqa: E402
 from ledger.block import Block  # noqa: E402
+from ledger import producers as produtores  # noqa: E402
 from ledger.phases import MICRO_PER_COIN, PHASES, sorteio_do_seed  # noqa: E402
 from ledger.pow_hash import memory_hard_hexdigest  # noqa: E402
 from release import signing as assinatura  # noqa: E402
@@ -405,7 +408,39 @@ def _confirmar(sim):
 
 
 CAMPOS_VITORIA = ("type", "address", "template", "producer", "producer_signature_valid", "seed", "seed_valid",
-                  "picked_number", "drawn_number", "match", "counts_toward_weight", "weight")
+                  "phase", "range", "picked_number", "drawn_number", "match", "counts_toward_weight", "weight")
+LOTE_CABECALHOS = 2000
+
+
+def ancorar_bloco(no, altura, hash_bloco):
+    """Height of the embedded checkpoint the block is linked to through headers the node sends (each header
+    checked by its own hash, heights in order, each one pointing to the one before, every checkpoint on the way
+    matching); None when the block is above every checkpoint. Raises ErroCarteira when the headers do not
+    check out."""
+    alvos = sorted(a for a in protocol.CHECKPOINTS if a >= altura)
+    if not alvos:
+        return None
+    alvo, esperado, anterior = alvos[0], altura, None
+    while esperado <= alvo:
+        lote = _get(no, "/p2p/chain/headers?from=%d&limit=%d" % (esperado, min(LOTE_CABECALHOS, alvo - esperado + 1)))
+        if not isinstance(lote, list) or not lote:
+            _erro("bad_headers", "The node did not send the headers up to the checkpoint.")
+        for c in lote:
+            if esperado > alvo:
+                break
+            try:
+                b = Block.from_dict(c)
+                certo = b.verify(checar_futuro=False) and b.height == esperado and b.block_hash == c.get("hash")
+            except Exception:
+                certo = False
+            if not certo or (anterior is not None and b.prev_hash != anterior):
+                _erro("bad_headers", "A header sent by the node does not check out.")
+            if esperado in protocol.CHECKPOINTS and b.block_hash != protocol.CHECKPOINTS[esperado]:
+                _erro("not_anchored", "The headers sent by the node do not lead to the checkpoint at height %d." % esperado)
+            if esperado == altura and b.block_hash != hash_bloco:
+                _erro("not_anchored", "The block of this win is not the one in the checkpointed chain.")
+            anterior, esperado = b.block_hash, esperado + 1
+    return alvo
 
 
 def verificar_vitoria(no, txid):
@@ -436,7 +471,16 @@ def verificar_vitoria(no, txid):
         _erro("bad_answer", "The node answered an unknown phase.")
     local = win_check.details(tx, blk, fase)
     difere = [k for k in CAMPOS_VITORIA if local.get(k) != resposta.get(k)]
+    local["anchored_to"] = ancorar_bloco(no, blk["height"], blk["hash"])
     return local, resposta, difere
+
+
+def assinatura_do_produtor_ok(local, altura):
+    """A block that has a producer needs a valid producer signature; from the height where the rule requires a
+    producer, a block without one is not valid either."""
+    if local["producer_signature_valid"] is None:
+        return not produtores.exige_produtor(altura)
+    return local["producer_signature_valid"] is True
 
 
 def main(argv):
@@ -572,11 +616,13 @@ def main(argv):
         _relatar(no, k.address, regras_v2.txid(tx), como_json)
     elif cmd == "verify-win" and len(args) == 2:
         local, resposta, difere = verificar_vitoria(no, args[1])
-        ok = not difere and local["seed_valid"] and local["match"]
+        ok = (not difere and local["seed_valid"] and local["match"]
+              and assinatura_do_produtor_ok(local, resposta.get("height")))
         if como_json:
             print(json.dumps({"txid": args[1], "ok": ok, "differs": difere, "local": local,
                               "height": resposta.get("height"), "block_hash": resposta.get("block_hash"),
-                              "confirmations": resposta.get("confirmations")}, sort_keys=True))
+                              "confirmations": resposta.get("confirmations"),
+                              "anchored_to_checkpoint": local["anchored_to"]}, sort_keys=True))
         else:
             tpl = local["template"]
             linhas = [
@@ -590,6 +636,10 @@ def main(argv):
                 ("Match", "yes" if local["match"] else "no"),
                 ("Paid", "yes" if resposta.get("paid") else "no"),
                 ("Counts toward chain weight", "yes (weight %d)" % local["weight"] if local["counts_toward_weight"] else "no"),
+                ("Phase", "%s (range %s, as the node counts the coins mined)" % (local["phase"], local["range"])),
+                ("Chain", "linked by headers to the checkpoint at height %d" % local["anchored_to"]
+                 if local["anchored_to"] is not None
+                 else "above the last checkpoint: this part trusts the node you asked"),
             ]
             for k, v in linhas:
                 print("%-27s %s" % (k + ":", v))

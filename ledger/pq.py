@@ -15,8 +15,10 @@ implementation used by consensus, the node and the wallet tools.
 """
 
 import base64
+import collections
 import hashlib
 import hmac
+import threading
 
 from ecdsa import SECP256k1, BadSignatureError, SigningKey, VerifyingKey
 
@@ -228,7 +230,39 @@ def _slh_ok(pub: bytes, sig: bytes, ctx: bytes, msg: bytes) -> bool:
 # Checks that passed, remembered by a hash of everything they depend on: the answer for the same inputs never
 # changes, so a block that is applied again (another branch, a rebuilt state) does not pay for its signatures
 # twice. Only successes are kept; emptied when it passes the cap.
-_VERIFIED = {}
+class _Lembradas:
+    """Signature checks that passed, oldest first. Past the cap only the oldest leaves (never all at once);
+    an entry looked up again moves to the end. Safe across threads."""
+
+    def __init__(self):
+        self._d = collections.OrderedDict()
+        self._lock = threading.Lock()
+        self.despejos = 0
+
+    def __contains__(self, chave):
+        with self._lock:
+            if chave in self._d:
+                self._d.move_to_end(chave)
+                return True
+            return False
+
+    def add(self, chave, teto):
+        with self._lock:
+            self._d[chave] = True
+            self._d.move_to_end(chave)
+            while len(self._d) > teto:
+                self._d.popitem(last=False)
+                self.despejos += 1
+
+    def __len__(self):
+        return len(self._d)
+
+    def clear(self):
+        with self._lock:
+            self._d.clear()
+
+
+_VERIFIED = _Lembradas()
 _VERIFIED_MAX = 50000
 
 
@@ -243,9 +277,7 @@ def _verified_key(*parts) -> bytes:
 
 def _remember(key: bytes, ok: bool) -> bool:
     if ok:
-        if len(_VERIFIED) >= _VERIFIED_MAX:
-            _VERIFIED.clear()
-        _VERIFIED[key] = True
+        _VERIFIED.add(key, _VERIFIED_MAX)
     return ok
 
 

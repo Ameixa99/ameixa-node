@@ -63,6 +63,10 @@ pq._VERIFIED_MAX, _cap = 3, pq._VERIFIED_MAX
 for i in range(6):
     pq._remember(bytes([i]) * 32, True)
 check("cap kept", len(pq._VERIFIED) <= 3)
+check("past the cap only the oldest leaves, the newest stay", len(pq._VERIFIED) == 3 and pq._VERIFIED.despejos >= 1)
+_k = pq._verified_key("x")
+pq._VERIFIED.add(_k, 3)
+check("an entry looked up again moves to the end and is kept", _k in pq._VERIFIED and (pq._VERIFIED.add(pq._verified_key("y"), 3) or _k in pq._VERIFIED))
 pq._VERIFIED_MAX = _cap
 
 print("RESULT:", "all OK" if not failures else f"FAILURES: {failures}")

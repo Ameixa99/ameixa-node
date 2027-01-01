@@ -59,7 +59,7 @@ def disco_livre(agora=None):
 def disco_abaixo_de(reserva):
     livre = disco_livre()
     return livre is not None and livre < reserva
-from ledger.chain import MINT_REWARD, Blockchain, MSG_BLOCO_ORFAO, MSG_BLOCO_JA_CONHECIDO, MSG_BLOCO_FUTURO, MSG_BLOCO_SEM_ESPACO, MSG_BLOCO_LONGE
+from ledger.chain import MINT_REWARD, Blockchain, MSG_BLOCO_ORFAO, MSG_BLOCO_JA_CONHECIDO, MSG_BLOCO_FUTURO, MSG_BLOCO_SEM_ESPACO, MSG_BLOCO_LONGE, MSG_BLOCO_OCUPADO
 
 PEERS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "p2p", "peers.json")
 BANNED_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "p2p", "banned.json")
@@ -112,7 +112,7 @@ LOG_JANELA_S = 10.0
 MSG_BLOCO_NAO_GRAVADO = "could not persist the block"
 
 _BLOCO_RECUSA_BENIGNA = (MSG_BLOCO_ORFAO, MSG_BLOCO_JA_CONHECIDO, MSG_BLOCO_SEM_ESPACO, MSG_BLOCO_FUTURO,
-                         MSG_BLOCO_LONGE, MSG_BLOCO_NAO_GRAVADO)
+                         MSG_BLOCO_LONGE, MSG_BLOCO_NAO_GRAVADO, MSG_BLOCO_OCUPADO)
 
 
 def _rejeicao_maliciosa(msg):

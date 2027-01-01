@@ -13,6 +13,8 @@ import contextlib
 _s = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_block_template.py")).read()
 exec(_s[:_s.index("# ------------------------------------------------------------------ chain up to the activation")])
 from ledger import win_check
+import protocol
+from ledger.block import Block
 from ledger.rules_v2 import txid
 
 prev = preencher_ate(ch, 2)
@@ -111,15 +113,22 @@ sys.path.insert(0, "tools")
 import wallet_cli
 
 RESPOSTA = dict(r1)
+BLOCO = None          # a block the fake node sends instead of the real one
 
 
 def falso_get(no, rota):
     if rota.startswith("/api/v1/tx/"):
-        return {"txid": r1["txid"], "height": raw1["height"], "block_hash": raw1["hash"], "tx": w_pesa}
+        b = BLOCO or raw1
+        return {"txid": r1["txid"], "height": b["height"], "block_hash": b["hash"], "tx": w_pesa}
     if rota.startswith("/api/v1/win/"):
-        return RESPOSTA
+        return dict(RESPOSTA, block_hash=(BLOCO or raw1)["hash"])
     if rota.startswith("/api/v1/block/"):
-        return ch.get_best_chain()[int(rota.rsplit("/", 1)[1])]
+        h = int(rota.rsplit("/", 1)[1])
+        return BLOCO if (BLOCO is not None and h == BLOCO["height"]) else ch.get_best_chain()[h]
+    if rota.startswith("/p2p/chain/headers?"):
+        q = dict(x.split("=") for x in rota.split("?", 1)[1].split("&"))
+        de, n = int(q["from"]), int(q["limit"])
+        return [Block.from_dict(b).cabecalho_podado() for b in ch.get_best_chain()[de:de + n]]
     raise AssertionError(rota)
 
 
@@ -146,6 +155,56 @@ with contextlib.redirect_stdout(saida):
     except SystemExit as e:
         codigo = e.code
 checa("...and the command ends with exit code 1", codigo == 1 and "DIFFERENT from the node" in saida.getvalue(), saida.getvalue())
+
+RESPOSTA = dict(r1)
+
+
+def rodar(*extra):
+    saida = io.StringIO()
+    with contextlib.redirect_stdout(saida):
+        try:
+            wallet_cli.main(["wallet_cli", "verify-win", r1["txid"], "--json"] + list(extra))
+            codigo = 0
+        except SystemExit as e:
+            codigo = e.code
+    linhas = [x for x in saida.getvalue().splitlines() if x.startswith("{")]
+    return (json.loads(linhas[-1]) if linhas else None), codigo
+
+
+print("command line: a node that lies")
+cp_alt = ch.height
+protocol.CHECKPOINTS.clear()
+protocol.CHECKPOINTS[cp_alt] = ch.get_best_chain()[cp_alt]["hash"]
+j, codigo = rodar()
+checa("a real win below a checkpoint: linked to it by the headers", j and j["ok"] and j["anchored_to_checkpoint"] == cp_alt, j)
+b = Block.from_dict(raw1)
+b.timestamp += 1
+b.mine()
+BLOCO = b.to_dict()
+try:
+    wallet_cli.verificar_vitoria("http://x", r1["txid"])
+    barrado = False
+except wallet_cli.ErroCarteira as e:
+    barrado = e.codigo == "not_anchored"
+checa("a block made up by the node (same win, own valid hash) is not the one of the checkpointed chain", barrado)
+BLOCO = dict(raw1, producer_sig="00" * 64)
+j, codigo = rodar()
+checa("the same block with a bad producer signature fails the check", j and not j["ok"]
+      and j["local"]["producer_signature_valid"] is False and codigo == 1, j)
+protocol.CHECKPOINTS.clear()
+j, codigo = rodar()
+checa("...also above every checkpoint, where the chain part trusts the node",
+      j and not j["ok"] and j["anchored_to_checkpoint"] is None and codigo == 1, j)
+BLOCO = None
+outra_fase = next(f for f in phases.PHASES if f["phase"] == 7)
+RESPOSTA = dict(r1, **win_check.details(w_pesa, raw1, outra_fase))
+j, codigo = rodar()
+checa("a node that answers another phase (and values that agree with it) does not get a valid win",
+      j and not j["ok"] and codigo == 1 and j["local"]["phase"] == 7, j)
+RESPOSTA = dict(r1, range=r1["range"] + 1)
+j, codigo = rodar()
+checa("a node that answers a range that is not the phase's is reported", j and not j["ok"] and "range" in j["differs"], j)
+RESPOSTA = dict(r1)
 
 print()
 print("RESULT: " + ("all OK" if not FALHAS else "FAILURES: " + ", ".join(FALHAS)))

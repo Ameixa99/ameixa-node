@@ -103,6 +103,7 @@ MAX_ORPHAN_BYTES = 16 * 1024 * 1024
 MAX_ORFAOS_POR_ORIGEM = 40
 MAX_ORFAO_ADIANTE = 256
 MSG_BLOCO_LONGE = "orphan too far ahead of the tip"
+MSG_BLOCO_OCUPADO = "busy: too many branch blocks to re-check now, try again later"
 
 MAX_PROMOVIDOS_PENDENTES = 200
 
@@ -118,8 +119,15 @@ MAX_RAMOS_COM_ORFAO = 16
 MAX_FORK_TIPS = 50
 MAX_SEMENTES_MEMO = 20000
 MAX_REAPLICAR = 2000
+MARCO_INTERVALO = 50        # every how many blocks the state of a validated block (of any branch) is kept
+MARCOS_ORCAMENTO_BYTES = 24 * 1024 * 1024        # memory cap of the states kept at marks
+MARCOS_RESERVA_PONTAS_BYTES = 8 * 1024 * 1024    # part of the cap reserved for the newest mark of each tip
+REAPLICAR_POR_S = 200.0     # branch transactions (plus 1 per block) re-applied per second, across all sources
+REAPLICAR_RAJADA = 5100.0   # ... and at once (50 full blocks)
 
-_LEGADO_OK = {}
+from ledger import pq as _pq  # noqa: E402
+_LEGADO_OK = _pq._Lembradas()
+MAX_LEGADO_OK = 50000
 
 
 def _ecdsa_legado_ok(pub, sig, msg):
@@ -132,9 +140,7 @@ def _ecdsa_legado_ok(pub, sig, msg):
         VerifyingKey.from_string(pub, curve=SECP256k1, hashfunc=hashlib.sha256).verify(sig, msg)
     except BadSignatureError:
         return False
-    if len(_LEGADO_OK) >= 50000:
-        _LEGADO_OK.clear()
-    _LEGADO_OK[chave] = True
+    _LEGADO_OK.add(chave, MAX_LEGADO_OK)
     return True
 MAX_BLOCOS_LATERAIS = 5000
 
@@ -556,6 +562,7 @@ class Blockchain:
         blk = self.blocks.pop(h, None)
         if blk is None:
             return
+        self._esquecer_marco(h)
         self.children.pop(h, None)
         pai = self.children.get(blk["prev_hash"])
         if pai and h in pai:
@@ -655,6 +662,7 @@ class Blockchain:
                 self._arquivar(self.blocks[cur], mesmo_na_arvore=True)
                 del self.blocks[cur]
                 self.__dict__.get("_acum_memo", {}).pop(cur, None)
+                self._esquecer_marco(cur)
                 self.children.pop(cur, None)
                 irmãos = self.children.get(prev_hash)
                 if irmãos is not None and cur in irmãos:
@@ -1743,6 +1751,86 @@ class Blockchain:
         lru.move_to_end(h)
         while len(lru) > self.ESTADOS_RECENTES:
             lru.popitem(last=False)
+        self._guardar_marco(h, estado)
+
+    # ---- marks: states kept every MARCO_INTERVALO blocks, on any branch, by the exact block hash. A block whose
+    # parent has no state at hand re-applies at most the blocks since the nearest mark. A kept state is never
+    # changed (whoever applies on top always copies first). All under self.lock.
+    @staticmethod
+    def _tamanho_estado(estado):
+        n = sum(len(v) for v in estado.values() if isinstance(v, (dict, list)))
+        n += sum(len(v) for v in (estado.get("win_gaps_by_phase") or {}).values())
+        return 4096 + 48 * n
+
+    def _marcos(self):
+        return self.__dict__.setdefault("_estados_marco", collections.OrderedDict())
+
+    def _guardar_marco(self, h, estado):
+        blk = self.blocks.get(h)
+        altura = blk.get("height", 0) if blk is not None else 0
+        if blk is None or blk.get("pruned") is True or altura < MARCO_INTERVALO or altura % MARCO_INTERVALO:
+            return
+        fixo = self.__dict__.get("_estado_fixo")
+        if fixo is not None and fixo[0] in self.blocks and blk["height"] <= self.blocks[fixo[0]]["height"]:
+            return
+        marcos = self._marcos()
+        if h in marcos:
+            marcos.move_to_end(h)
+            return
+        tam = self._tamanho_estado(estado)
+        if tam > MARCOS_ORCAMENTO_BYTES - MARCOS_RESERVA_PONTAS_BYTES:
+            return
+        marcos[h] = (estado, tam)
+        self._marcos_bytes = self.__dict__.get("_marcos_bytes", 0) + tam
+        self._conter_marcos()
+
+    def _marcos_protegidos(self):
+        """The newest mark on the path of each tip (best chain first), up to the reserve."""
+        marcos = self._marcos()
+        pontas = [self._state_tip_hash] + sorted(self.tips)
+        livres, prot = MARCOS_RESERVA_PONTAS_BYTES, set()
+        for ponta in pontas:
+            cur, passos = ponta, 0
+            while cur in self.blocks and passos <= 2 * MARCO_INTERVALO:
+                if cur in marcos:
+                    if cur not in prot and marcos[cur][1] <= livres:
+                        prot.add(cur)
+                        livres -= marcos[cur][1]
+                    break
+                cur = self.blocks[cur].get("prev_hash")
+                passos += 1
+        return prot
+
+    def _conter_marcos(self):
+        marcos = self._marcos()
+        if self.__dict__.get("_marcos_bytes", 0) <= MARCOS_ORCAMENTO_BYTES:
+            return
+        prot = self._marcos_protegidos()
+        for h in list(marcos):
+            if self._marcos_bytes <= MARCOS_ORCAMENTO_BYTES:
+                break
+            if h in prot:
+                continue
+            self._marcos_bytes -= marcos.pop(h)[1]
+
+    def _esquecer_marco(self, h):
+        item = self.__dict__.get("_estados_marco", {}).pop(h, None)
+        if item is not None:
+            self._marcos_bytes -= item[1]
+
+    def _gastar_reaplicacao(self, n):
+        """Budget of re-applied branch blocks (all sources together). False when it ran out."""
+        agora = time.time()
+        b = self.__dict__.get("_orc_reaplicar")
+        if b is None:
+            b = self.__dict__["_orc_reaplicar"] = [REAPLICAR_RAJADA, agora]
+        b[0] = min(REAPLICAR_RAJADA, b[0] + (agora - b[1]) * REAPLICAR_POR_S)
+        b[1] = agora
+        if b[0] < n:
+            return False
+        b[0] -= n
+        return True
+
 
     def _estado_em(self, h):
         if h == self._state_tip_hash:
@@ -1750,7 +1838,14 @@ class Blockchain:
         fixo = self.__dict__.get("_estado_fixo")
         if fixo is not None and fixo[0] == h:
             return fixo[1]
-        return self.__dict__.get("_estados_rec", {}).get(h)
+        e = self.__dict__.get("_estados_rec", {}).get(h)
+        if e is not None:
+            return e
+        marcos = self.__dict__.get("_estados_marco")
+        if marcos and h in marcos:
+            marcos.move_to_end(h)
+            return marcos[h][0]
+        return None
 
     def _aplicar_sobre(self, estado_pai, raw):
         """Validates block `raw` on top of its parent's state and returns the new state (or raises)."""
@@ -1785,11 +1880,16 @@ class Blockchain:
             cur = blk["prev_hash"]
         partida = self._estado_em(cur)
         if partida is not None:
+            if caminho and not self._gastar_reaplicacao(sum(len(b.get("txs") or ()) + 1 for b in caminho)):
+                raise RuntimeError(MSG_BLOCO_OCUPADO)
             for blk in reversed(caminho):
                 partida = self._aplicar_sobre(partida, blk)
+                self._guardar_marco(blk["hash"], partida)
             self._lembrar_estado(parent_hash, partida)
             return self._aplicar_sobre(partida, raw)
         temp_branch = self._reconstruct_branch(parent_hash) + [raw]
+        if not self._gastar_reaplicacao(min(sum(len(b.get("txs") or ()) + 1 for b in temp_branch), REAPLICAR_RAJADA)):
+            raise RuntimeError(MSG_BLOCO_OCUPADO)
         return self._build_state_from_chain(
             temp_branch, enforce_genesis_pin=getattr(self, "_enforce_genesis_pin", True))
 

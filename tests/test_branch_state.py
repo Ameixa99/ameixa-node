@@ -63,6 +63,7 @@ checa("every height: the same state as the chain rebuilt from the genesis block"
 checa("and no rebuild from the genesis block", refeitas[0] == 0, refeitas[0])
 
 print("from a recent state")
+ch.__dict__.pop("_orc_reaplicar", None)   # a fresh re-apply budget for each part
 ch.__dict__.setdefault("_estados_rec", {}).clear()
 ch._lembrar_estado(cad[12]["hash"], _construir(cad[:13]))
 guarda = ch._state_tip_hash
@@ -76,6 +77,7 @@ finally:
 checa("starts from the nearest kept state and matches", limpo(x) == limpo(_construir(cad)) and refeitas[0] == 0)
 
 print("with no kept state at all it still rebuilds from the genesis block")
+ch.__dict__.pop("_orc_reaplicar", None)   # a fresh re-apply budget for each part
 fixo = ch.__dict__.pop("_estado_fixo")
 x = pelo_atalho(10)
 checa("same state, by the old path", limpo(x) == limpo(_construir(cad[:11])) and refeitas[0] == 1, refeitas[0])

@@ -795,21 +795,7 @@ def api_win(txid: str, request: Request):
     altura = ledger.get_tx_height(txid)
     if altura is None:
         return JSONResponse(status_code=404, content={"error": "not found"})
-    blk = chain.get_block_by_height(altura)
-    if blk is None:
-        return JSONResponse(status_code=404, content={"error": "not found"})
-    chave = (txid, blk["hash"])
-    with _vitorias_lock:
-        guardado = _vitorias_conferidas.get(chave)
-    if guardado is None:
-        guardado = vitoria.check(chain, altura, txid)
-        if guardado is None:
-            return JSONResponse(status_code=404, content={"error": "not a win"})
-        with _vitorias_lock:
-            _vitorias_conferidas[chave] = guardado
-            while len(_vitorias_conferidas) > VITORIAS_CONFERIDAS_MAX:
-                _vitorias_conferidas.popitem(last=False)
-    return dict(guardado, confirmations=max(0, chain.height - altura + 1))
+    return _vitoria_conferida(altura, txid=txid)
 
 
 @app.get("/api/v1/win/{height}/{index}")
@@ -817,21 +803,30 @@ def api_win_no_bloco(height: int, index: int, request: Request):
     """The same, for the transaction at position `index` (from 0) of the block at `height`."""
     if not check_rate_limit("/api/v1/win", request.client.host):
         return JSONResponse(status_code=429, content={"error": "rate limited"})
-    blk = chain.get_block_by_height(height)
-    if blk is None:
-        return JSONResponse(status_code=404, content={"error": "not found"})
-    chave = (height, index, blk["hash"])
-    with _vitorias_lock:
-        guardado = _vitorias_conferidas.get(chave)
-    if guardado is None:
-        guardado = vitoria.check(chain, height, index=index)
-        if guardado is None:
-            return JSONResponse(status_code=404, content={"error": "not a win"})
+    return _vitoria_conferida(height, index=index)
+
+
+def _vitoria_conferida(altura, txid=None, index=None):
+    # the block is read, the win checked and the answer kept with the chain locked, so a change of the best
+    # chain in the middle can never store an answer under the wrong block
+    with chain.lock:
+        blk = chain.get_block_by_height(altura)
+        if blk is None:
+            return JSONResponse(status_code=404, content={"error": "not found"})
+        chave = (altura, txid, index, blk["hash"])
         with _vitorias_lock:
-            _vitorias_conferidas[chave] = guardado
-            while len(_vitorias_conferidas) > VITORIAS_CONFERIDAS_MAX:
-                _vitorias_conferidas.popitem(last=False)
-    return dict(guardado, confirmations=max(0, chain.height - height + 1))
+            guardado = _vitorias_conferidas.get(chave)
+        if guardado is None:
+            guardado = vitoria.check(chain, altura, txid=txid, index=index)
+            if guardado is None:
+                return JSONResponse(status_code=404, content={"error": "not a win"})
+            if guardado["block_hash"] != blk["hash"]:
+                return JSONResponse(status_code=503, content={"error": "the chain changed, try again"})
+            with _vitorias_lock:
+                _vitorias_conferidas[chave] = guardado
+                while len(_vitorias_conferidas) > VITORIAS_CONFERIDAS_MAX:
+                    _vitorias_conferidas.popitem(last=False)
+        return dict(guardado, confirmations=max(0, chain.height - altura + 1))
 
 
 TRANSACTIONS_BLOCOS_MAXIMO = 100
