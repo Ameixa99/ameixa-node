@@ -218,11 +218,19 @@ class Block:
             from ledger import rules_v2 as regras_v2
             if not (_hash_hex(self.witness_root) and _hash_hex(self.state_root)):
                 return False
+            ids = [regras_v2.txid(t) for t in self.txs]
+            if len(set(ids)) != len(ids):
+                # the same transaction twice is never valid, and repeating the last ones keeps the merkle root:
+                # refuse it here, so a copy with repeated transactions can never stand for the real block
+                return False
             if regras_v2.merkle_root(self.txs) != self.merkle_root:
                 return False
             return regras_v2.witness_root(self.txs) == self.witness_root
 
         if self.txs:
+            ids = [json.dumps(t, sort_keys=True) for t in self.txs]
+            if len(set(ids)) != len(ids):
+                return False
             if merkle_root_from_txs(self.txs) != self.merkle_root:
                 return False
 

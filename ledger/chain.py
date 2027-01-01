@@ -1288,6 +1288,10 @@ class Blockchain:
                 # a node that validated this checkpoint keeps its snapshot, for new nodes
                 self._guardar_retrato(state, i, blk["hash"])
             self._fim_de_bloco(state, blk["hash"], blk.get("height", i))
+            if self._lugar_de_marco(blk["hash"]):
+                # marks also come back when the node starts, so a branch forking below the tip
+                # never has to be re-applied from the fixed state
+                self._guardar_marco(blk["hash"], self._copy_state(state))
             if i == ate_checkpoint and len(state["balances"]) <= self.ESTADOS_RECENTES_MAX_CONTAS:
                 # no new branch starts below the checkpoint: with this state at hand, validating a branch
                 # never costs more than the blocks above it
@@ -1767,13 +1771,20 @@ class Blockchain:
     def _marcos(self):
         return self.__dict__.setdefault("_estados_marco", collections.OrderedDict())
 
-    def _guardar_marco(self, h, estado):
-        blk = self.blocks.get(h)
+    def _lugar_de_marco(self, h):
+        """True when block h is at a mark height, above the fixed state."""
+        blocos = self.__dict__.get("blocks")
+        blk = blocos.get(h) if blocos else None
         altura = blk.get("height", 0) if blk is not None else 0
         if blk is None or blk.get("pruned") is True or altura < MARCO_INTERVALO or altura % MARCO_INTERVALO:
-            return
+            return False
         fixo = self.__dict__.get("_estado_fixo")
         if fixo is not None and fixo[0] in self.blocks and blk["height"] <= self.blocks[fixo[0]]["height"]:
+            return False
+        return True
+
+    def _guardar_marco(self, h, estado):
+        if not self._lugar_de_marco(h):
             return
         marcos = self._marcos()
         if h in marcos:
@@ -1887,7 +1898,8 @@ class Blockchain:
             cur = blk["prev_hash"]
         partida = self._estado_em(cur)
         if partida is not None:
-            if caminho and not self._gastar_reaplicacao(sum(len(b.get("txs") or ()) + 1 for b in caminho)):
+            if caminho and not self._gastar_reaplicacao(
+                    min(sum(len(b.get("txs") or ()) + 1 for b in caminho), REAPLICAR_RAJADA)):
                 raise RuntimeError(MSG_BLOCO_OCUPADO)
             for blk in reversed(caminho):
                 partida = self._aplicar_sobre(partida, blk, da_arvore=True)
